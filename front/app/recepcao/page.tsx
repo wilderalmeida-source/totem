@@ -495,9 +495,9 @@ export default function RecepcaoModalidadesPage() {
                             </h2>
 
                             <p className="text-sm font-medium text-gray-500">
-                                {recepcoes.length} configuração
-                                {recepcoes.length === 1 ? "" : "ões"} cadastrada
-                                {recepcoes.length === 1 ? "" : "s"}.
+                                {recepcoes.length === 1
+                                    ? "1 configuração cadastrada."
+                                    : `${recepcoes.length} configurações cadastradas.`}
                             </p>
                         </div>
 
