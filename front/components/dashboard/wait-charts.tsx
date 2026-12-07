@@ -110,8 +110,8 @@ export function CaixaTooltip({ titulo, linhas, rodape }: { titulo: string; linha
 
 // ---------- KPI ----------
 
-export function Kpi({ titulo, valor, detalhe, icone: Icone, variacao, menorMelhor = true, sufixoVariacao = "%", destaque }: {
-  titulo: string; valor: string; detalhe?: string; icone: LucideIcon; variacao: number | null; menorMelhor?: boolean; sufixoVariacao?: string; destaque?: string;
+export function Kpi({ titulo, valor, detalhe, icone: Icone, variacao, menorMelhor = true, sufixoVariacao = "%", destaque, rodape }: {
+  titulo: string; valor: string; detalhe?: string; icone: LucideIcon; variacao: number | null; menorMelhor?: boolean; sufixoVariacao?: string; destaque?: string; rodape?: ReactNode;
 }) {
   const melhorou = variacao === null || variacao === 0 ? null : menorMelhor ? variacao < 0 : variacao > 0;
   const Seta = variacao !== null && variacao > 0 ? TrendingUp : TrendingDown;
@@ -131,6 +131,7 @@ export function Kpi({ titulo, valor, detalhe, icone: Icone, variacao, menorMelho
         ) : <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-500">sem comparação</span>}
         {detalhe && <span className="text-slate-500">{detalhe}</span>}
       </div>
+      {rodape && <div className="mt-3">{rodape}</div>}
     </div>
   );
 }

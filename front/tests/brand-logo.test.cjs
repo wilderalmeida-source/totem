@@ -75,3 +75,24 @@ test('somente admin altera a logo; arquivo que nao e imagem e recusado', async t
   assert.equal((await upload(api, 'light', Buffer.from('nao e imagem'))).status, 400);
   assert.equal((await logo.GET(new Request('http://x'), { params: Promise.resolve({ file: '../config.json' }) })).status, 404);
 });
+
+test('link da marca: grava, normaliza, recusa invalido, remove e fica publico', async t => {
+  const { api } = environment(t);
+  const put = r => api.PUT(new NextRequest('http://totem.local/api/brand', { method: 'PUT', body: JSON.stringify(r), headers: { 'content-type': 'application/json' } }));
+  assert.equal((await (await api.GET()).json()).link, null);
+  const salvo = await (await put({ link: ' www.exemplo.com.br/agenda ' })).json();
+  assert.equal(salvo.link, 'https://www.exemplo.com.br/agenda');
+  assert.equal(salvo.placement, 'header');
+  assert.equal((await (await api.GET()).json()).link, 'https://www.exemplo.com.br/agenda');
+  for (const ruim of ['javascript:alert(1)', 'ftp://exemplo.com', 'file:///c:/x', 'https://user:senha@exemplo.com', 'semponto', 'x'.repeat(2001)]) {
+    assert.equal((await put({ link: ruim })).status, 400, ruim);
+  }
+  assert.equal((await put({ link: 'https://a.com', placement: 'header' })).status, 400);
+  assert.equal((await (await api.GET()).json()).link, 'https://www.exemplo.com.br/agenda');
+  assert.equal((await (await put({ placement: 'welcome' })).json()).link, 'https://www.exemplo.com.br/agenda');
+  assert.equal((await (await put({ link: '' })).json()).link, null);
+  assert.equal((await (await put({ link: 'http://192.168.1.50:8080/x' })).json()).link, 'http://192.168.1.50:8080/x');
+  assert.equal((await (await put({ link: '192.168.1.103:8099' })).json()).link, 'http://192.168.1.103:8099/');
+  assert.equal((await (await put({ link: 'localhost:3000/x' })).json()).link, 'http://localhost:3000/x');
+  assert.equal((await (await put({ link: null })).json()).link, null);
+});

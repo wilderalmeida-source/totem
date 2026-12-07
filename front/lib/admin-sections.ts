@@ -1,6 +1,7 @@
 import {
   AudioLines,
   Briefcase,
+  Cpu,
   Wallet,
   FileSpreadsheet,
   FileWarning,
@@ -33,6 +34,8 @@ import {
   Palette,
   UserCog,
   MonitorSmartphone,
+  MessageSquareHeart,
+  Smile,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -55,19 +58,20 @@ export type AdminSection = {
 }
 
 // Categorias dos Analíticos: cada uma tem uma página com os seus dashboards (um botão para cada).
-export type CategoriaAnalitico = 'recepcao' | 'direcao' | 'financeiro' | 'faturamento'
+export type CategoriaAnalitico = 'recepcao' | 'direcao' | 'financeiro' | 'faturamento' | 'experiencia'
 export const CATEGORIAS_ANALITICOS: Record<CategoriaAnalitico, { href: string; label: string; title: string; description: string; icon: LucideIcon }> = {
   recepcao: { href: '/analiticos/recepcao', label: 'Recepção', title: 'Recepção e atendimento', description: 'Tempo de espera, desempenho da recepção e erros de atendimento.', icon: ConciergeBell },
   direcao: { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Painel executivo da diretoria e produção médica (laudos).', icon: Briefcase },
   faturamento: { href: '/analiticos/faturamento', label: 'Faturamento', title: 'Faturamento', description: 'Produção, faturamento por convênio, produção pendente, lotes, glosas e auditoria.', icon: FileSpreadsheet },
   financeiro: { href: '/analiticos/financeiro', label: 'Financeiro', title: 'Financeiro', description: 'Visão geral, fluxo de caixa, contas a receber, contas a pagar e DRE.', icon: Wallet },
+  experiencia: { href: '/analiticos/experiencia', label: 'Experiência do paciente', title: 'Experiência do paciente', description: 'NPS das pesquisas da clínica e avaliações do Google: promotores, neutros e detratores.', icon: Smile },
 }
-export const ORDEM_CATEGORIAS: CategoriaAnalitico[] = ['recepcao', 'direcao', 'faturamento', 'financeiro']
+export const ORDEM_CATEGORIAS: CategoriaAnalitico[] = ['recepcao', 'direcao', 'faturamento', 'financeiro', 'experiencia']
 
 // As duas áreas com página própria (botões da Central e seletor do menu lateral).
 export const ADMIN_AREAS = {
   totem: { href: '/configuracoes/totem', label: 'Totem', title: 'Configurações do Totem', description: 'Painéis, voz, guichês, recepções, acesso ao totem e acompanhamento do funcionamento.', icon: MonitorSmartphone },
-  analiticos: { href: '/analiticos', label: 'Analíticos', title: 'Analíticos', description: 'Dashboards da clínica por categoria: recepção, direção e financeiro.', icon: ChartNoAxesCombined },
+  analiticos: { href: '/analiticos', label: 'Analíticos', title: 'Analíticos', description: 'Dashboards da clínica por categoria: recepção, direção, faturamento, financeiro e experiência do paciente.', icon: ChartNoAxesCombined },
 } as const
 export type AreaComPagina = keyof typeof ADMIN_AREAS
 
@@ -80,6 +84,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Dashboards da direção.', icon: Briefcase, permission: null, area: 'central' },
   { href: '/analiticos/faturamento', label: 'Faturamento', title: 'Faturamento', description: 'Dashboards de faturamento.', icon: FileSpreadsheet, permission: null, area: 'central' },
   { href: '/analiticos/financeiro', label: 'Financeiro', title: 'Financeiro', description: 'Dashboards financeiros.', icon: Wallet, permission: null, area: 'central' },
+  { href: '/analiticos/experiencia', label: 'Experiência do paciente', title: 'Experiência do paciente', description: 'Dashboards de satisfação dos pacientes.', icon: Smile, permission: null, area: 'central' },
   { href: '/dashboard', label: 'Tempo de espera', title: 'Tempo de espera', description: 'Espera dos pacientes no atendimento, agendamento e entrega de exames: picos e metas.', icon: ChartNoAxesCombined, permission: 'DASHBOARD', area: 'analiticos', categoria: 'recepcao' },
   { href: '/desempenho', label: 'Desempenho', title: 'Desempenho da recepção', description: 'Tempo de ficha por convênio, funcionário e médico, com filtros por clique.', icon: Activity, permission: 'DASHBOARD', area: 'analiticos', categoria: 'recepcao' },
   { href: '/erros', label: 'Erros de atendimento', title: 'Erros de atendimento', description: 'Campos corrigidos depois da ficha: por funcionário, modalidade, convênio e campo.', icon: ShieldAlert, permission: 'DASHBOARD', area: 'analiticos', categoria: 'recepcao' },
@@ -102,6 +107,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/dre', label: 'DRE', title: 'DRE — Demonstração do Resultado', description: 'DRE por competência no padrão CPC: mensal, trimestral, anual, acumulada, análise vertical e horizontal, até o lançamento.', icon: TableProperties, permission: 'DRE', area: 'analiticos', categoria: 'financeiro' },
   { href: '/diretoria', label: 'Diretoria', title: 'Dashboard da Diretoria', description: 'Receita, EBITDA, lucro, caixa, contas a receber e a pagar, faturamento, glosas e rankings executivos.', icon: Briefcase, permission: 'DIRETORIA', area: 'analiticos', categoria: 'direcao' },
   { href: '/laudos', label: 'Laudos', title: 'Laudos', description: 'Médicos que mais laudam, tempo de laudo, atrasos, revisões e retificações.', icon: FileText, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },
+  { href: '/maquinas', label: 'Máquinas e agenda', title: 'Máquinas e agenda', description: 'Atraso da agenda por modalidade e sala, pacientes atendidos fora de ordem, máquina parada e ocupação.', icon: Cpu, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },
+  { href: '/nps', label: 'NPS e avaliações', title: 'NPS e avaliações', description: 'NPS das pesquisas da clínica e avaliações do Google: promotores, neutros, detratores, setores e comentários.', icon: MessageSquareHeart, permission: 'NPS', area: 'analiticos', categoria: 'experiencia' },
   { href: '/configuracao-analises', label: 'Configurar analíticos', title: 'Configurar analíticos', description: 'Modalidades, médicos e convênios que entram em cada tela de análise.', icon: SlidersHorizontal, permission: 'DASHBOARD', area: 'analiticos', categoria: 'config' },
   { href: '/temas', label: 'Temas', title: 'Temas', description: 'Escolha o visual do sistema e a aparência clara ou escura.', icon: Palette, permission: 'PAINEIS', area: 'totem' },
   { href: '/informativos', label: 'Informativos', title: 'Informativos', description: 'Cadastre, ordene e programe os avisos de texto dos painéis dos Temas 1 e 2.', icon: Megaphone, permission: 'PAINEIS', area: 'totem' },

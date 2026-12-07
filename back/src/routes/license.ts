@@ -28,6 +28,19 @@ async function authorized(request: FastifyRequest) {
   return actor
 }
 
+/**
+ * Dias até a licença vencer, em dias do calendário de São Paulo (0 = vence hoje, 1 = amanhã), só quando faltam até
+ * LICENSE_AVISO_DIAS (padrão 30; 0 desliga o aviso). Já vencida: null (o totem já fica indisponível).
+ */
+export function diasParaExpirar(expiraEm: string | null | undefined, agora = Date.now(), env: NodeJS.ProcessEnv = process.env) {
+  const limite = Number.parseInt(env.LICENSE_AVISO_DIAS ?? '30', 10)
+  const fim = expiraEm ? Date.parse(expiraEm) : NaN
+  if (!Number.isFinite(limite) || limite <= 0 || !Number.isFinite(fim) || fim <= agora) return null
+  const dia = (ms: number) => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)))
+  const dias = Math.round((dia(fim) - dia(agora)) / 86_400_000)
+  return dias <= limite ? Math.max(0, dias) : null
+}
+
 export async function licensingRoutes(app: FastifyInstance, manager: LicenseManager) {
   app.addHook('preHandler', async (request, reply) => {
     if (!requiresLicense(request.method, request.routeOptions.url ?? request.url.split('?')[0])) return
@@ -39,7 +52,11 @@ export async function licensingRoutes(app: FastifyInstance, manager: LicenseMana
   // Minimal availability is safe for the kiosk; credentials and IDs are admin-only.
   app.get('/clinux/license/availability', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store')
-    return { allowed: manager.status().allowed }
+    const status = manager.status()
+    const expiraEm = (status as { licenseExpiresAt?: string | null }).licenseExpiresAt
+    const dias = status.allowed && expiraEm ? diasParaExpirar(expiraEm) : null
+    // Aviso de vencimento na tela inicial do totem: só o número de dias, e só perto do fim.
+    return dias === null ? { allowed: status.allowed } : { allowed: status.allowed, expiraEmDias: dias }
   })
   app.get('/clinux/license', async (request, reply) => {
     reply.header('Cache-Control', 'no-store')

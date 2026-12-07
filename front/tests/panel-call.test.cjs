@@ -52,3 +52,12 @@ test('preserva nome completo, modalidade e localizacao sem exigir campos novos d
   assert.equal(parsePanelCall({ ...call, modalidade: {} }), null);
   assert.equal(parsePanelCall({ ...call, fullName: 'X'.repeat(201) }), null);
 });
+
+test('omits the place line when the desk name already contains it', () => {
+  const { localDoChamado } = exportsObject;
+  assert.equal(localDoChamado({ guicheNome: 'RECEPÇÃO 1 TÉRREO - GUICHÊ 1', recepcao: 'Recepção 1' }), null);
+  assert.equal(localDoChamado({ guicheNome: 'Guichê 02', recepcao: 'Recepção de exames' }), 'Recepção de exames');
+  assert.equal(localDoChamado({ guicheNome: 'Recepção 10 - Guichê 1', recepcao: 'Recepção 1' }), 'Recepção 1');
+  assert.equal(localDoChamado({ guicheNome: 'Guichê 1', recepcao: 'Recepção 1', localizacao: '2º andar' }), '2º andar');
+  assert.equal(localDoChamado({ guicheNome: 'Guichê 1', recepcao: '' }), null);
+});

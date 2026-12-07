@@ -38,6 +38,10 @@ export function setBrandPlacement(placement: BrandConfig['placement']) {
   return changeBrand(current => ({ ...current, placement }))
 }
 
+export function setBrandLink(link: string | null) {
+  return changeBrand(current => ({ ...current, link }))
+}
+
 /** Grava a nova logo do modo e apaga a anterior. O nome do arquivo muda a cada envio (cache do navegador). */
 export async function saveBrandLogo(mode: BrandMode, content: Buffer) {
   const file = `logo-${mode}-${randomUUID()}.webp`

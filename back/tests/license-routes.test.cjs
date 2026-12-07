@@ -58,3 +58,29 @@ test('disabled, outdated or unprivileged administrators cannot change the licens
 test('availability endpoint contains no installation or credential data',async t=>{
  const {send}=await fixture(t);assert.deepEqual((await send('/clinux/license/availability')).json(),{allowed:false});
 });
+test('availability informa so os dias para vencer, perto do fim e com a licenca valida',async t=>{
+ const exports={};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/routes/license.js'),'utf8'),{exports,Intl,Date,Number,Math,process:{env:{}},require:name=>{
+  if(name.includes('config/prismalog'))return {PrismaLog:{}};
+  if(name.includes('persistent-audit'))return {recordAudit:()=>{}};
+  return require(path.resolve(__dirname,'../src/routes',name));
+ }});
+ const agora=Date.parse('2026-12-07T15:00:00Z'); // 12:00 em Sao Paulo
+ const d=(iso,env={})=>exports.diasParaExpirar(iso,agora,env);
+ assert.equal(d('2026-12-07T23:00:00Z'),0);          // 20:00 de hoje em Sao Paulo
+ assert.equal(d('2026-12-08T10:00:00Z'),1);          // amanha
+ assert.equal(d('2026-12-17T15:00:00Z'),10);
+ assert.equal(d('2027-01-06T15:00:00Z'),30);
+ assert.equal(d('2027-01-07T15:00:00Z'),null);       // mais de 30 dias: sem aviso
+ assert.equal(d('2027-01-07T15:00:00Z',{LICENSE_AVISO_DIAS:'60'}),31);
+ assert.equal(d('2026-12-17T15:00:00Z',{LICENSE_AVISO_DIAS:'0'}),null);
+ assert.equal(d('2026-12-06T15:00:00Z'),null);       // ja venceu
+ assert.equal(d(null),null);
+ const app=Fastify();t.after(()=>app.close());
+ const st={allowed:true,licenseExpiresAt:new Date(Date.now()+5*86400000).toISOString()};
+ await exports.licensingRoutes(app,{status:()=>st});await app.ready();
+ const r=(await app.inject('/clinux/license/availability')).json();
+ assert.equal(r.allowed,true);assert.ok(r.expiraEmDias===5||r.expiraEmDias===4);
+ assert.deepEqual(Object.keys(r).sort(),['allowed','expiraEmDias']);
+ st.allowed=false;assert.deepEqual((await app.inject('/clinux/license/availability')).json(),{allowed:false});
+});

@@ -4,8 +4,8 @@ import { z } from 'zod'
 import { requirePanelAdmin } from '@/lib/require-panel-admin'
 import { sameOrigin } from '@/lib/patient-session-http'
 import { recordAudit } from '@/lib/persistent-audit'
-import { BRAND_MODES, publicBrand } from '@/lib/brand'
-import { readBrand, removeBrandLogo, saveBrandLogo, setBrandPlacement } from '@/lib/brand-storage'
+import { BRAND_MODES, linkDaMarca, publicBrand } from '@/lib/brand'
+import { readBrand, removeBrandLogo, saveBrandLogo, setBrandLink, setBrandPlacement } from '@/lib/brand-storage'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -34,7 +34,19 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   const session = await admin(request)
   if (!session) return denied()
-  const parsed = z.object({ placement: z.enum(['header', 'welcome']) }).strict().safeParse(await request.json().catch(() => null))
+  const body = await request.json().catch(() => null)
+  // Link da marca: { link: "https://..." } grava; { link: null } ou "" remove.
+  const link = z.object({ link: z.string().max(2000).nullable() }).strict().safeParse(body)
+  if (link.success) {
+    const valor = link.data.link?.trim() ? linkDaMarca(link.data.link) : null
+    if (link.data.link?.trim() && !valor) return NextResponse.json({ error: 'Link inválido. Use um endereço completo, como https://www.exemplo.com.br.' }, { status: 400, headers })
+    try {
+      const updated = await setBrandLink(valor)
+      void recordAudit({ category: 'ADMIN', actor: session.sub, action: 'link_marca_alterado', step: 'administracao', metadata: { link: updated.link } })
+      return NextResponse.json(publicBrand(updated), { headers })
+    } catch { return unavailable() }
+  }
+  const parsed = z.object({ placement: z.enum(['header', 'welcome']) }).strict().safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: 'Posição da logo inválida.' }, { status: 400, headers })
   try {
     const updated = await setBrandPlacement(parsed.data.placement)

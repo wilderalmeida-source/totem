@@ -41,3 +41,15 @@ export function parsePanelCall(value: unknown): PanelCall | null {
   }
   return result
 }
+
+const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** Linha abaixo do guichê no painel (localização ou recepção). Omitida quando o nome do guichê já a contém,
+ * ex.: guichê "Recepção 1 Térreo - Guichê 1" com recepção "Recepção 1". */
+export function localDoChamado(call: Pick<PanelCall, 'guicheNome' | 'recepcao' | 'localizacao'>): string | null {
+  const local = (call.localizacao || call.recepcao || '').trim()
+  if (!local) return null
+  const nome = normalizar(call.guicheNome || '')
+  const alvo = normalizar(local)
+  return alvo && ` ${nome} `.includes(` ${alvo} `) ? null : local
+}

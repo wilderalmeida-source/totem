@@ -1156,14 +1156,13 @@ html.dark[data-visual-theme] .patient-status-delivered { color: #86efac; border-
 
 /* ── Comunicado com imagem ocupando todo o quadro ── */
 .tv-notice.tv-notice-full { position: relative; padding: 0; overflow: hidden; min-height: 40vh; }
-.tv-notice-fullimages { position: absolute; inset: 0; display: grid; gap: 4px; animation: tv-enter .5s ease; }
+.tv-notice-fullimages { position: absolute; inset: 0 0 33px; display: grid; gap: 4px; animation: tv-enter .5s ease; }
 .tv-notice-fullimages-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
-.tv-notice-fullimages figure { position: relative; margin: 0; overflow: hidden; min-height: 0; background: #0f172a; }
-/* Fundo desfocado com a própria imagem: a imagem inteira aparece sem corte e sem faixas vazias. */
-.tv-notice-fullimages figure::before { content: ''; position: absolute; inset: -40px; background: var(--tv-full-bg) center / cover no-repeat; filter: blur(28px) brightness(.7); }
+/* A imagem aparece inteira, sem corte; a sobra fica com a cor do quadro no tema (claro/escuro, tema 1/2). */
+.tv-notice-fullimages figure { position: relative; margin: 0; overflow: hidden; min-height: 0; background: transparent; }
 .tv-notice-fullimages img { position: relative; width: 100%; height: 100%; object-fit: contain; }
-.tv-notice-full .tv-progress { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: 14px clamp(16px, 2vw, 32px); background: linear-gradient(transparent, rgba(0, 0, 0, .45)); }
-.tv-notice-full .tv-progress > span { background: rgba(255, 255, 255, .3); }
+/* Barra de progresso numa faixa própria embaixo, sem cobrir a imagem. */
+.tv-notice-full .tv-progress { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; margin: 0; padding: 14px clamp(16px, 2vw, 32px); background: none; }
 @media (prefers-reduced-motion: reduce) { .tv-notice-fullimages { animation: none; } }
 
 /* ── Painel: guichê e recepção em destaque (modalidade fica secundária) ── */

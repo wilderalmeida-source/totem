@@ -91,7 +91,8 @@ export default function LaudosPage() {
     }
   }, [inicio, fim]);
   useEffect(() => { void carregar(); }, [carregar]);
-  useEffect(() => { setSel({}); }, [inicio, fim]);
+  // Trocar o período limpa os filtros por clique, mas mantém o médico escolhido na caixa de seleção.
+  useEffect(() => { setSel(s => (s.medico ? { medico: s.medico } : {})); }, [inicio, fim]);
 
   const alternar = useCallback((d: DimLaudo) => (chave: string) => setSel(s => ({ ...s, [d]: s[d] === chave ? undefined : chave })), []);
 
@@ -99,6 +100,15 @@ export default function LaudosPage() {
   const linhas = useMemo(() => dados?.linhas ?? [], [dados]);
   const filtradas = useMemo(() => filtrarLaudos(linhas, sel), [linhas, sel]);
   const r = useMemo(() => estatLaudos(filtradas), [filtradas]);
+  // Médicos com exames no período (sem olhar os outros filtros), em ordem alfabética, com a quantidade.
+  const medicosOpcoes = useMemo(() => {
+    const n = new Map<number, number>();
+    for (const l of linhas) if (l.cdMedico !== null) n.set(l.cdMedico, (n.get(l.cdMedico) ?? 0) + 1);
+    const nome = (id: number) => nomes?.medicos[id] ?? `Médico ${id}`;
+    const ops = [...n.entries()].map(([id, total]) => ({ chave: String(id), nome: nome(id), total }));
+    if (sel.medico && sel.medico !== "-" && !n.has(Number(sel.medico))) ops.push({ chave: sel.medico, nome: nome(Number(sel.medico)), total: 0 });
+    return ops.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  }, [linhas, nomes, sel.medico]);
   const grupos = useCallback((d: DimLaudo) => (nomes ? agruparLaudos(filtrarLaudos(linhas, sel, d), d, nomes) : []), [linhas, sel, nomes]);
   const porMedico = useMemo(() => grupos("medico"), [grupos]);
   const porModalidade = useMemo(() => grupos("modalidade"), [grupos]);
@@ -165,6 +175,15 @@ export default function LaudosPage() {
             <input type="date" value={inicio} max={fim} onChange={e => { setPreset("custom"); setInicio(e.target.value); }} className="bg-transparent outline-none" />
             <span className="text-slate-400">até</span>
             <input type="date" value={fim} min={inicio} onChange={e => { setPreset("custom"); setFim(e.target.value); }} className="bg-transparent outline-none" />
+          </label>
+          <label className={`flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-sm ${sel.medico ? "border-blue-300 bg-blue-50" : "border-slate-200"}`}>
+            <Stethoscope size={16} className={sel.medico ? "text-blue-600" : "text-slate-400"} />
+            <select value={sel.medico ?? ""} onChange={e => setSel(s => ({ ...s, medico: e.target.value || undefined }))} aria-label="Filtrar por médico"
+              className="max-w-[16rem] bg-transparent font-semibold text-slate-700 outline-none">
+              <option value="">Todos os médicos</option>
+              {medicosOpcoes.map(m => <option key={m.chave} value={m.chave}>{m.nome} ({m.total.toLocaleString("pt-BR")})</option>)}
+            </select>
+            {sel.medico && <button type="button" onClick={() => setSel(s => ({ ...s, medico: undefined }))} aria-label="Limpar o filtro de médico" className="rounded-full p-0.5 text-blue-700 hover:bg-blue-100"><X size={14} /></button>}
           </label>
           <span className="text-xs text-slate-400">Período pela data do laudo (D. Laudo). Pendentes: pela data do exame.</span>
         </section>

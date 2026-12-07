@@ -7,7 +7,7 @@ import { Prisma } from '../../prisma/app/generated/prisma/client'
 // Fica na coluna JSONB "analises" de configuracao_visual: { espera: {...}, desempenho: {...}, ... }.
 // Sem configuração salva, o padrão reproduz as regras antigas por nome (TOTEM, MIGRAÇÃO, CRI, Raio-X, e-Laudos).
 
-export const TELAS = ['espera', 'desempenho', 'erros', 'atrasos', 'laudos'] as const
+export const TELAS = ['espera', 'desempenho', 'erros', 'atrasos', 'laudos', 'maquinas'] as const
 export type TelaAnalise = (typeof TELAS)[number]
 
 const ids = z.array(z.number().int().positive()).max(5000).transform(l => [...new Set(l)].sort((a, b) => a - b))
@@ -34,6 +34,7 @@ export const ESCOPO: Record<TelaAnalise, Escopo> = {
   erros: { totem: true, medicos: true, convenios: true, laudos: false },
   atrasos: { totem: false, medicos: true, convenios: true, laudos: false },
   laudos: { totem: false, medicos: true, convenios: true, laudos: true },
+  maquinas: { totem: false, medicos: true, convenios: true, laudos: false },
 }
 
 const norm = (coluna: string) => Prisma.raw(`regexp_replace(translate(UPPER(${coluna}), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ', 'AAAAAEEEEIIIIOOOOOUUUUC'), '[^A-Z0-9]', '', 'g')`)
@@ -73,6 +74,8 @@ async function padroes(): Promise<Record<TelaAnalise, ConfigAnalise>> {
     atrasos: base({ modalidadesExcluidas: [...migracao, ...totem, ...raioX], modalidadesTotem: [], medicosExcluidos: eLaudos }),
     // Procedimentos pelo nome ("REVISÃO DE LAUDO…", "RETIFICAÇÃO…"); mínimo de 10 exames por médico na modalidade.
     laudos: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [], procedimentosRevisao: revisao, procedimentosRetificacao: retificacao, minimoExames: 10 }),
+    // Máquinas e agenda: TOTEM e MIGRAÇÃO não são salas de exame.
+    maquinas: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [] }),
   }
   padraoCache = { valor, expira: Date.now() + 10 * 60_000 }
   return valor

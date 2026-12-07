@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Plus, ArrowUp, ArrowDown, Trash2, Save } from 'lucide-react'
 import { validNoticeSettings, noticeCategories, type Notice, type NoticeSettings } from '@/lib/panel-notices'
 import { NoticePictogram } from '@/components/panel/Pictogram'
+import { reduzirImagem } from '@/lib/reduzir-imagem'
 
 const iconOptions = [['info', 'Informação'], ['alert', 'Aviso'], ['results', 'Resultados'], ['calendar', 'Agendamento'], ['heart', 'Saúde']]
 function newId() {
@@ -56,13 +57,16 @@ export default function NoticesPage() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Erro ao salvar.') }
     finally { setBusy(false) }
   }
-  async function uploadImages(item: Notice, files: File[]) {
-    if (!files.length) return
-    if ((item.images?.length ?? 0) + files.length > 4 || files.some(file => file.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
-      setError('Cada aviso aceita até quatro imagens PNG, JPEG ou WebP, de até 5 MB cada.'); return
+  async function uploadImages(item: Notice, originais: File[]) {
+    if (!originais.length) return
+    if ((item.images?.length ?? 0) + originais.length > 4 || originais.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+      setError('Cada aviso aceita até quatro imagens PNG, JPEG ou WebP.'); return
     }
     setBusy(true); setError(''); setNotice('')
     try {
+      // Resolução alta (ex.: foto de celular) é reduzida aqui para o tamanho do painel antes do envio.
+      const files = await Promise.all(originais.map(reduzirImagem))
+      if (files.some(file => file.size > 5 * 1024 * 1024)) throw Error('Imagem muito pesada mesmo depois de reduzida. Envie arquivos de até 5 MB.')
       const form = new FormData(); files.forEach(file => form.append('files', file))
       const response = await fetch('/api/informativos/images', { method: 'POST', body: form })
       const value = await response.json()

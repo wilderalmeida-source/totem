@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTheme } from 'next-themes'
 import type { BrandMode, PublicBrand } from '@/lib/brand'
 import { formatarNome } from '@/lib/nome-privacidade'
+import LinkTelaCheia from '@/components/totem/LinkTelaCheia'
 
 const LOGO_SLOTS: { mode: BrandMode; label: string; hint: string; preview: string }[] = [
   { mode: 'light', label: 'Logo para o modo claro', hint: 'Use uma versão escura ou colorida da logo.', preview: 'bg-white border-slate-200' },
@@ -15,14 +16,16 @@ function BrandSettings() {
   const [brand, setBrand] = useState<PublicBrand | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  useEffect(() => { fetch('/api/brand', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(Error('Não foi possível carregar a logo.'))).then(setBrand).catch(e => setMessage(e.message)) }, [])
+  const [link, setLink] = useState('')
+  const [testando, setTestando] = useState(false)
+  useEffect(() => { fetch('/api/brand', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(Error('Não foi possível carregar a logo.'))).then((b: PublicBrand) => { setBrand(b); setLink(b.link ?? '') }).catch(e => setMessage(e.message)) }, [])
   async function call(input: RequestInfo, init: RequestInit, done: string) {
     setBusy(true); setMessage('')
     try {
       const response = await fetch(input, init)
       const data = await response.json().catch(() => null)
       if (!response.ok) throw Error(data?.error ?? 'Não foi possível salvar.')
-      setBrand(data); setMessage(done)
+      setBrand(data); setLink(data?.link ?? ''); setMessage(done)
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Erro ao salvar.') }
     finally { setBusy(false) }
   }
@@ -33,6 +36,7 @@ function BrandSettings() {
   }
   const remove = (mode: BrandMode) => call(`/api/brand?mode=${mode}`, { method: 'DELETE' }, 'Logo removida.')
   const place = (placement: 'header' | 'welcome') => call('/api/brand', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ placement }) }, 'Posição da logo salva.')
+  const saveLink = (value: string | null) => call('/api/brand', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link: value }) }, value ? 'Link salvo. Os totens passam a usá-lo ao recarregar a tela inicial.' : 'Link removido.')
   const hasLogo = Boolean(brand?.lightUrl)
   return <section className="mt-12 border-t border-slate-200 pt-10">
     <h2 className="text-2xl font-bold">Logo do estabelecimento</h2>
@@ -61,6 +65,19 @@ function BrandSettings() {
         <label key={value} className="mb-3 flex items-start gap-3"><input className="mt-1" type="radio" name="placement" value={value} checked={brand?.placement === value} onChange={() => place(value as 'header' | 'welcome')} /><span><strong>{label}</strong><span className="block text-sm text-slate-600">{hint}</span></span></label>)}
       {!hasLogo && <p className="text-sm text-slate-500">Envie uma logo para escolher a posição.</p>}
     </fieldset>
+    <div className="mt-8 rounded-2xl border-2 border-slate-200 bg-white p-5">
+      <h3 className="font-bold">Link ao tocar na marca</h3>
+      <p className="mt-1 text-sm text-slate-600">Na tela inicial do totem, um toque no ícone e no nome da clínica (ou na logo, quando ela está no canto superior) abre este endereço em tela cheia, com um botão de fechar fixo no canto superior direito. Deixe vazio para o toque não fazer nada. Segurar 5 segundos continua abrindo o acesso administrativo.</p>
+      <form className="mt-4 flex flex-wrap gap-3" onSubmit={e => { e.preventDefault(); void saveLink(link.trim() || null) }}>
+        <input type="url" inputMode="url" value={link} onChange={e => setLink(e.target.value)} placeholder="https://www.suaclinica.com.br" maxLength={2000} disabled={busy || !brand}
+          className="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-2" aria-label="Link ao tocar na marca" />
+        <button type="submit" disabled={busy || !brand} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Salvar link</button>
+        <button type="button" disabled={busy || !brand?.link} onClick={() => setTestando(true)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Testar</button>
+        {brand?.link && <button type="button" disabled={busy} onClick={() => void saveLink(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Remover</button>}
+      </form>
+      <p className="mt-3 text-xs text-slate-500">Alguns sites (por exemplo Google, Instagram e bancos) não permitem ser exibidos dentro de outra página e aparecem em branco ou com aviso de recusa. Use &quot;Testar&quot; para conferir antes.</p>
+    </div>
+    {testando && brand?.link && <LinkTelaCheia url={brand.link} titulo="Teste do link da marca" onClose={() => setTestando(false)} />}
     {message && <p role="status" className="mt-4">{message}</p>}
   </section>
 }

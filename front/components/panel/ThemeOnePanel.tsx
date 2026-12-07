@@ -2,7 +2,7 @@
 import type React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Building2, DoorOpen } from 'lucide-react'
-import type { PanelCall } from '@/lib/panel-call'
+import { localDoChamado, type PanelCall } from '@/lib/panel-call'
 import type { QueuePerson } from '@/components/QueueList'
 import { validNoticeSettings, noticeCategories, focusForCall, type ModalityFocus, type NoticeSettings } from '@/lib/panel-notices'
 import { ModalityPictogram, NoticePictogram } from './Pictogram'
@@ -84,9 +84,9 @@ function ActivePanel({ current, people, painelId }: { current: PanelCall | null;
     <div className="tv-main">
       <section className="tv-current" aria-label="Chamando agora"><div className="tv-eyebrow"><span className="tv-live" />Chamando agora</div>
         <h1 key={current?.id ?? 'waiting'} className="tv-patient-name">{name || 'Aguardando chamada'}</h1>
-        {current && <><div className="tv-destination tv-destination-desk"><span className="tv-desk-icon" aria-hidden="true"><DoorOpen /></span><div><span className="tv-desk-caption">Dirija-se ao</span><strong>{current.guicheNome || 'Guichê'}</strong>{(current.localizacao || current.recepcao) && <p className="tv-desk-place">{current.localizacao || current.recepcao}</p>}{current.modalidade && <small className="tv-desk-modality"><ModalityPictogram name={current.modalidade} />{current.modalidade}</small>}</div></div><time className="tv-called-time">Chamado às {current.calledAt}</time></>}
+        {current && <><div className="tv-destination tv-destination-desk"><span className="tv-desk-icon" aria-hidden="true"><DoorOpen /></span><div><span className="tv-desk-caption">Dirija-se ao</span><strong>{current.guicheNome || 'Guichê'}</strong>{localDoChamado(current) && <p className="tv-desk-place">{localDoChamado(current)}</p>}{current.modalidade && <small className="tv-desk-modality"><ModalityPictogram name={current.modalidade} />{current.modalidade}</small>}</div></div><time className="tv-called-time">Chamado às {current.calledAt}</time></>}
       </section>
-      {notice && <aside className={`tv-notice ${fullImage ? 'tv-notice-full' : ''}`} aria-label={noticeLabel}>{fullImage ? <div key={noticeKey} className={`tv-notice-fullimages ${notice.images!.length > 1 ? 'tv-notice-fullimages-grid' : ''}`}>{notice.images!.map(image => { const src = `/api/media/file?name=${encodeURIComponent(image.file)}`; return <figure key={image.file} style={{ '--tv-full-bg': `url("${src}")` } as React.CSSProperties}><img src={src} alt={image.alt || notice.title} /></figure> })}</div> : <><div className="tv-notice-label"><NoticePictogram icon={notice.icon} /><span className="tv-eyebrow">{noticeLabel}{!focus && (notice.category ?? 'informativos') === 'informativos' && <span className="tv-notice-alert-dot" aria-hidden="true" />}</span></div>
+      {notice && <aside className={`tv-notice ${fullImage ? 'tv-notice-full' : ''}`} aria-label={noticeLabel}>{fullImage ? <div key={noticeKey} className={`tv-notice-fullimages ${notice.images!.length > 1 ? 'tv-notice-fullimages-grid' : ''}`}>{notice.images!.map(image => { const src = `/api/media/file?name=${encodeURIComponent(image.file)}`; return <figure key={image.file}><img src={src} alt={image.alt || notice.title} /></figure> })}</div> : <><div className="tv-notice-label"><NoticePictogram icon={notice.icon} /><span className="tv-eyebrow">{noticeLabel}{!focus && (notice.category ?? 'informativos') === 'informativos' && <span className="tv-notice-alert-dot" aria-hidden="true" />}</span></div>
         <div ref={fitRef} className="tv-notice-fit"><div key={noticeKey} className="tv-notice-copy"><h2>{notice.title}</h2><p>{notice.text}</p>
           {!!notice.images?.length && <div className={`tv-notice-images ${notice.images.length > 1 ? 'tv-notice-images-grid' : ''}`}>{notice.images.map(image => <img key={image.file} src={`/api/media/file?name=${encodeURIComponent(image.file)}`} alt={image.alt} />)}</div>}
         </div></div></>}

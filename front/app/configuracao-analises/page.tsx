@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlarmClock, AlertTriangle, BadgeCheck, Ban, ChartNoAxesCombined, Check, Copy, FilePen, FileSearch, FileText, Hash, Layers, Loader2,
+  Activity, AlarmClock, Cpu, AlertTriangle, BadgeCheck, Ban, ChartNoAxesCombined, Check, Copy, FilePen, FileSearch, FileText, Hash, Layers, Loader2,
   RotateCcw, Save, Search, ShieldAlert, SlidersHorizontal, Stethoscope, X,
 } from "lucide-react";
 
-type Tela = "espera" | "desempenho" | "erros" | "atrasos" | "laudos";
+type Tela = "espera" | "desempenho" | "erros" | "atrasos" | "laudos" | "maquinas";
 type Config = {
   modalidadesExcluidas: number[]; modalidadesTotem: number[]; medicosExcluidos: number[]; conveniosExcluidos: number[]
   // Só a tela Laudos usa.
@@ -25,6 +25,7 @@ const TELAS: Array<{ id: Tela; nome: string; descricao: string; icone: typeof Ac
   { id: "erros", nome: "Erros de atendimento", descricao: "Correções após a ficha", icone: ShieldAlert },
   { id: "atrasos", nome: "Atraso dos pacientes", descricao: "Chegada × H. Entrada", icone: AlarmClock },
   { id: "laudos", nome: "Laudos", descricao: "Médicos e laudos", icone: FileText },
+  { id: "maquinas", nome: "Máquinas e agenda", descricao: "Salas, atraso e ordem", icone: Cpu },
 ];
 
 type EstadoModalidade = "analisar" | "totem" | "fora";
@@ -133,7 +134,7 @@ export default function ConfiguracaoAnalisesPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
               <span className="text-slate-600">
-                {dados.telas[tela].salvo ? <>Configuração <b>personalizada</b> desta tela.</> : <>Usando o <b>padrão</b> (TOTEM pela fila, MIGRAÇÃO fora{tela === "erros" ? ", convênio CRI fora" : ""}{tela === "atrasos" ? ", Raio-X e e-Laudos fora" : ""}{tela === "laudos" ? ", revisão e retificação pelo nome do procedimento, mínimo de 10 exames" : ""}).</>}
+                {dados.telas[tela].salvo ? <>Configuração <b>personalizada</b> desta tela.</> : <>Usando o <b>padrão</b> (TOTEM pela fila, MIGRAÇÃO fora{tela === "erros" ? ", convênio CRI fora" : ""}{tela === "atrasos" ? ", Raio-X e e-Laudos fora" : ""}{tela === "laudos" ? ", revisão e retificação pelo nome do procedimento, mínimo de 10 exames" : ""}{tela === "maquinas" ? ", TOTEM fora" : ""}).</>}
               </span>
               <div className="flex flex-wrap gap-2">
                 <CopiarDe tela={tela} onCopiar={origem => { setRascunhos(r => ({ ...r, [tela]: {

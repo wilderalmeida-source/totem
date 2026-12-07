@@ -3,6 +3,7 @@ import Servicos from '@/components/ui/servicos'
 import Historic from '@/components/ui/historic'
 import AdminAccessTrigger from '@/components/AdminAccessTrigger'
 import LicenseAvailability from '@/components/totem/LicenseAvailability'
+import LicenseExpiryBanner from '@/components/totem/LicenseExpiryBanner'
 import HomeThemeHeader from '@/components/totem/HomeThemeHeader'
 import BrandLogo from '@/components/brand/BrandLogo'
 import { EMPTY_BRAND, hasBrandLogo, publicBrand } from '@/lib/brand'
@@ -26,7 +27,8 @@ export default async function Home() {
   return (
     <Base type="home">
       <div className="home-screen flex w-full h-full flex-col">
-        <HomeThemeHeader company={empresa} description={process.env.EMPRESA_DESCRICAO || 'Atendimento e resultados'} logo={logoNoTopo ? brand : null} />
+        <LicenseExpiryBanner />
+        <HomeThemeHeader company={empresa} description={process.env.EMPRESA_DESCRICAO || 'Atendimento e resultados'} logo={logoNoTopo ? brand : null} link={brand.link} />
         <div className="home-welcome">
           <h2 className="text-6xl text-center">
             Olá, seja bem-vindo ao {logoNaSaudacao
