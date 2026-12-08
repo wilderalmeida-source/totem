@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
+import { temGlosa, valorGlosa } from '../lib/glosa-sql'
 
 // Dashboards de Faturamento (somente leitura: nada é corrigido, reenviado ou alterado no Clinux).
 //   Produção     = exames do atendimento (sem cancelados): valor de convênio + particular.
@@ -10,7 +11,7 @@ import { Prisma } from '../../prisma/app/generated/prisma/client'
 //                  A data de envio é a emissão da fatura; o valor é o faturável do exame (o nr_ft do exame só é
 //                  preenchido depois da conferência e fica zerado nos meses recentes).
 //   Pendente     = exame de convênio ainda sem fatura.
-//   Glosa        = exames.nr_vl_glosa (motivo TISS em cd_glosa_tiss).
+//   Glosa        = regra de lib/glosa-sql (nr_vl_glosa ou, sem valor gravado, convenio - V. Conciliado).
 
 export const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 export const filtros = z.object({
@@ -56,8 +57,8 @@ const metricas = Prisma.sql`
   SUM(CASE WHEN f.cd_lancamento IS NOT NULL THEN COALESCE(e.nr_vl_convenio, 0) ELSE 0 END) AS faturado,
   SUM(CASE WHEN f.cd_lancamento IS NULL THEN COALESCE(e.nr_vl_convenio, 0) ELSE 0 END) AS pendente,
   COUNT(*) FILTER (WHERE f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0) AS exames_pendentes,
-  SUM(COALESCE(e.nr_vl_glosa, 0)) AS glosa,
-  COUNT(*) FILTER (WHERE COALESCE(e.nr_vl_glosa, 0) > 0 OR e.cd_glosa_tiss IS NOT NULL) AS exames_glosados,
+  SUM(${valorGlosa}) AS glosa,
+  COUNT(*) FILTER (WHERE ${temGlosa}) AS exames_glosados,
   COUNT(DISTINCT NULLIF(TRIM(e.ds_guia), '')) FILTER (WHERE f.cd_lancamento IS NOT NULL) AS guias_faturadas,
   COUNT(DISTINCT f.cd_lancamento) AS faturas,
   SUM(CASE WHEN f.cd_lancamento IS NOT NULL THEN f.dt_emissao - a.dt_data END) AS dias_ate_faturar`

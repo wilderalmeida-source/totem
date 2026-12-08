@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
+import { valorGlosa } from '../lib/glosa-sql'
 
 // Dashboard da Diretoria: indicadores executivos do Financeiro e do Faturamento do Clinux.
 // A rota devolve agregados MENSAIS (de janeiro do ano anterior até o mês de referência); a tela calcula mês,
@@ -14,7 +15,7 @@ import { prisma } from '../../config/prismaDB'
 //   - em aberto: parcelas sem dt_realizacao, por faixa de vencimento.
 // Faturamento/produção (exames do atendimento, sem cancelados):
 //   - produção = nr_vl_convenio + nr_vl_particular; faturado = nr_ft_convenio (com dt_faturamento);
-//   - repasse médico = nr_rp_convenio + nr_rp_particular; glosa = nr_vl_glosa; perda = exames com sn_perda.
+//   - repasse médico = nr_rp_convenio + nr_rp_particular; glosa = regra de lib/glosa-sql; perda = exames com sn_perda.
 // Saldos: bancos ativos (nr_saldo).
 
 const filtros = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), atualizar: z.string().optional() })
@@ -84,7 +85,7 @@ async function calcular(mes: string) {
              SUM(COALESCE(e.nr_ft_convenio, 0)) AS faturado,
              SUM(CASE WHEN e.dt_faturamento IS NULL AND COALESCE(e.nr_ft_convenio, 0) = 0 THEN COALESCE(e.nr_vl_convenio, 0) ELSE 0 END) AS nao_faturado,
              SUM(COALESCE(e.nr_rp_convenio, 0) + COALESCE(e.nr_rp_particular, 0)) AS repasse,
-             SUM(COALESCE(e.nr_vl_glosa, 0)) AS glosa,
+             SUM(${valorGlosa}) AS glosa,
              SUM(CASE WHEN e.sn_perda THEN COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0) ELSE 0 END) AS perda
       FROM exames e
       JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento

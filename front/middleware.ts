@@ -13,7 +13,7 @@ const routePermissions: Array<[string, string]> = [
   ['/guiche', 'GUICHES'], ['/recepcao', 'RECEPCOES'], ['/setup-painel', 'PAINEIS'],
   ['/configuracao-atrasos', 'PAINEIS'], ['/parcerias', 'PAINEIS'],
   ['/status', 'STATUS'], ['/logs', 'LOGS'], ['/usuarios', 'USUARIOS'],
-  ['/dashboard', 'DASHBOARD'], ['/desempenho', 'DASHBOARD'], ['/erros', 'DASHBOARD'], ['/laudos', 'DASHBOARD'], ['/maquinas', 'DASHBOARD'], ['/nps', 'NPS'], ['/diretoria', 'DIRETORIA'], ['/financeiro', 'FINANCEIRO'], ['/dre', 'DRE'], ['/faturamento', 'FATURAMENTO'], ['/configuracao-analises', 'DASHBOARD'],
+  ['/dashboard', 'DASHBOARD'], ['/desempenho', 'DASHBOARD'], ['/erros', 'DASHBOARD'], ['/laudos', 'DASHBOARD'], ['/maquinas', 'DASHBOARD'], ['/nps', 'NPS'], ['/diretoria', 'DIRETORIA'], ['/financeiro', 'FINANCEIRO'], ['/dre', 'DRE'], ['/faturamento', 'FATURAMENTO'], ['/comercial', 'COMERCIAL'], ['/repasse', 'REPASSE'], ['/configuracao-analises', 'DASHBOARD'],
   ['/api/guiches', 'GUICHES'], ['/api/paineis-config', 'PAINEIS'],
   ['/acesso-totem', 'USUARIOS'],
 ];
@@ -96,6 +96,8 @@ export const config = {
     "/financeiro/:path*",
     "/dre/:path*",
     "/faturamento/:path*",
+    "/comercial/:path*",
+    "/repasse/:path*",
     "/configuracao-analises/:path*",
     "/status/:path*",
     "/logs/:path*",

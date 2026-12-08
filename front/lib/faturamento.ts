@@ -149,6 +149,15 @@ export type ExameGlosado = {
   cdExame: number; cdAtendimento: number; data: string; dataGlosa: string | null; cdConvenio: number | null; cdModalidade: number | null; cdProcedimento: number | null
   guia: string | null; lote: number | null; codigo: string | null; motivo: string | null; valorExame: number; glosa: number
   dataRecurso: string | null; recorrido: number; recebido: number; dataRecebimento: string | null; aceite: boolean; justificativa: string | null; protocolo: string | null
+  /** Valor não gravado no Clinux: calculado como valor do convênio menos o recebido. */
+  estimada?: boolean
+  /** Motivo no Clinux: PERDA (sn_perda) ou GLOSA. */
+  perda?: boolean
+  /** Total recebido do exame (recebimentos do Clinux), inclusive pagamento parcial. */
+  pago?: number
+  dataConciliacao?: string | null
+  /** Status no Clinux: fatura (lote) do exame recebida; null = sem fatura. */
+  faturaRecebida?: boolean | null
 };
 export type RespostaGlosas = {
   periodo: { inicio: string; fim: string; base: "realizacao" | "envio" }

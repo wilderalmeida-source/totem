@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
+import { valorGlosa } from '../lib/glosa-sql'
 import { comCache, dataIso, erro, exames, filtros, num, onde, type Filtros } from './faturamento'
 
 // Faturamento — rodada 1: cruzamentos por convênio, modalidade e procedimento, faturas (lotes) e glosas/recursos.
@@ -32,7 +33,7 @@ const mini = Prisma.sql`
   SUM(COALESCE(e.nr_vl_convenio, 0)) AS faturavel,
   SUM(CASE WHEN f.cd_lancamento IS NOT NULL THEN COALESCE(e.nr_vl_convenio, 0) ELSE 0 END) AS faturado,
   COUNT(f.cd_lancamento) AS faturados,
-  SUM(COALESCE(e.nr_vl_glosa, 0)) AS glosa`
+  SUM(${valorGlosa}) AS glosa`
 type Mini = { exames: bigint; producao: number; faturavel: number; faturado: number; faturados: bigint; glosa: number }
 const m = (r: Mini) => ({ exames: num(r.exames), producao: num(r.producao), faturavel: num(r.faturavel), faturado: num(r.faturado), faturados: num(r.faturados), glosa: num(r.glosa) })
 
@@ -127,7 +128,7 @@ async function lotes(f: z.infer<typeof filtrosLotes>) {
     ),
     ex AS (
       SELECT e.cd_lancamento, COUNT(*) AS exames, COUNT(DISTINCT NULLIF(TRIM(e.ds_guia), '')) AS guias,
-             SUM(COALESCE(e.nr_vl_convenio, 0)) AS valor_exames, SUM(COALESCE(e.nr_vl_glosa, 0)) AS glosa
+             SUM(COALESCE(e.nr_vl_convenio, 0)) AS valor_exames, SUM(${valorGlosa}) AS glosa
       FROM exames e WHERE e.cd_lancamento IN (SELECT cd_lancamento FROM fat) GROUP BY 1
     )
     SELECT l.cd_lancamento, NULLIF(TRIM(l.ds_fatura), '') AS numero, NULLIF(TRIM(l.ds_documento), '') AS documento,
@@ -159,7 +160,7 @@ async function lotes(f: z.infer<typeof filtrosLotes>) {
 async function examesDoLote(cdLancamento: number) {
   const rows = await prisma.$queryRaw<Array<{ cd_exame: number; cd_atendimento: number; data: string; guia: string | null; procedimento: string | null; valor: number; glosa: number; motivo: string | null }>>`
     SELECT e.cd_exame, e.cd_atendimento, to_char(a.dt_data, 'YYYY-MM-DD') AS data, NULLIF(TRIM(e.ds_guia), '') AS guia, TRIM(pr.ds_procedimento) AS procedimento,
-           COALESCE(e.nr_vl_convenio, 0) AS valor, COALESCE(e.nr_vl_glosa, 0) AS glosa, TRIM(g.ds_glosa) AS motivo
+           COALESCE(e.nr_vl_convenio, 0) AS valor, ${valorGlosa} AS glosa, TRIM(g.ds_glosa) AS motivo
     FROM exames e JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento
     LEFT JOIN procedimentos pr ON pr.cd_procedimento = e.cd_procedimento
     LEFT JOIN tiss_glosas g ON g.cd_glosa = e.cd_glosa_tiss
@@ -171,37 +172,55 @@ async function examesDoLote(cdLancamento: number) {
 // ---------------- Glosas e recursos ----------------
 
 async function glosas(f: Filtros) {
-  // Base "envio" aqui = data da glosa (retorno); "realizacao" = data do exame.
+  // O Clinux grava a glosa no exame (nr_vl_glosa, dt_glosa, cd_glosa_tiss) e/ou nos recebimentos do exame
+  // (exames_glosas.nr_gl_* por componente). Valor glosado = o maior dos dois registros.
+  // Base "envio" aqui = data da glosa (como o relatorio de glosas do Clinux); "realizacao" = data do exame.
+  const reg = Prisma.sql`LEFT JOIN LATERAL (
+        SELECT SUM(COALESCE(x.nr_gl_an, 0) + COALESCE(x.nr_gl_co, 0) + COALESCE(x.nr_gl_mf, 0) + COALESCE(x.nr_gl_at, 0) + COALESCE(x.nr_gl_ct, 0)
+                 + COALESCE(x.nr_gl_hm, 0) + COALESCE(x.nr_gl_md, 0) + COALESCE(x.nr_gl_me, 0) + COALESCE(x.nr_gl_ur, 0) + COALESCE(x.nr_gl_tx, 0)) AS glosado,
+               MIN(x.dt_recebimento) FILTER (WHERE COALESCE(x.nr_gl_an, 0) + COALESCE(x.nr_gl_co, 0) + COALESCE(x.nr_gl_mf, 0) + COALESCE(x.nr_gl_at, 0) + COALESCE(x.nr_gl_ct, 0)
+                 + COALESCE(x.nr_gl_hm, 0) + COALESCE(x.nr_gl_md, 0) + COALESCE(x.nr_gl_me, 0) + COALESCE(x.nr_gl_ur, 0) + COALESCE(x.nr_gl_tx, 0) > 0) AS dt_glosa,
+               SUM(COALESCE(x.nr_recebimento, 0)) AS pago,
+               MAX(x.dt_recurso) AS dt_recurso, SUM(COALESCE(x.nr_recurso, 0)) AS recorrido, SUM(COALESCE(x.nr_recebimento, 0)) FILTER (WHERE x.dt_recurso IS NOT NULL) AS recebido, MAX(x.dt_recebimento) FILTER (WHERE x.dt_recurso IS NOT NULL) AS dt_recebimento
+        FROM exames_glosas x WHERE x.cd_exame = e.cd_exame
+      ) eg ON true`
+  // Quando o Clinux marca a glosa (data/motivo/flag) mas nao grava o valor, a glosa e do que nao foi pago:
+  // valor do convenio menos o recebido (sem recebimento = glosa total do exame).
+  // Recebido do exame: "V. Conciliado" do Clinux (exames.nr_ft_convenio) ou os recebimentos lancados (exames_glosas).
+  const pago = Prisma.sql`GREATEST(COALESCE(e.nr_ft_convenio, 0), COALESCE(eg.pago, 0))`
+  const valorRegistrado = Prisma.sql`GREATEST(COALESCE(e.nr_vl_glosa, 0), COALESCE(eg.glosado, 0))`
+  const valorGlosa = Prisma.sql`(CASE WHEN ${valorRegistrado} > 0 THEN ${valorRegistrado} ELSE GREATEST(COALESCE(e.nr_vl_convenio, 0) - ${pago}, 0) END)`
+  const dataGlosa = Prisma.sql`COALESCE(e.dt_glosa, eg.dt_glosa)`
   const periodo = f.base === 'envio'
-    ? Prisma.sql`e.dt_glosa BETWEEN ${f.inicio}::date AND ${f.fim}::date`
+    ? Prisma.sql`${dataGlosa} BETWEEN ${f.inicio}::date AND ${f.fim}::date`
     : Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date`
   const w = Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1
     ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
     ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}
     ${f.procedimento ? Prisma.sql`AND e.cd_procedimento = ${f.procedimento}` : Prisma.empty}`
-  const ehGlosa = Prisma.sql`(COALESCE(e.nr_vl_glosa, 0) > 0 OR e.cd_glosa_tiss IS NOT NULL OR e.sn_glosa IS TRUE)`
+  const ehGlosa = Prisma.sql`(${valorRegistrado} > 0 OR e.cd_glosa_tiss IS NOT NULL OR e.sn_glosa IS TRUE OR e.dt_glosa IS NOT NULL)`
   const [lista, base, retorno, historico] = await Promise.all([
     // Exames glosados com motivo e recurso (registro de glosa do exame, quando houver).
     prisma.$queryRaw<Array<{
       cd_exame: number; cd_atendimento: number; data: string; dt_glosa: string | null; conv: number | null; modal: number | null; proc: number | null
       guia: string | null; lote: number | null; codigo: string | null; motivo: string | null; valor_exame: number; glosa: number
-      dt_recurso: string | null; recorrido: number; recebido: number; dt_recebimento: string | null; aceite: boolean | null; justificativa: string | null; protocolo: string | null
+      dt_recurso: string | null; recorrido: number; recebido: number; dt_recebimento: string | null; aceite: boolean | null; estimada: boolean | null; perda: boolean | null; pago: number; dt_conciliacao: string | null; fatura_recebida: boolean | null; justificativa: string | null; protocolo: string | null
     }>>`
-      SELECT e.cd_exame, e.cd_atendimento, to_char(a.dt_data, 'YYYY-MM-DD') AS data, to_char(e.dt_glosa, 'YYYY-MM-DD') AS dt_glosa,
+      SELECT e.cd_exame, e.cd_atendimento, to_char(a.dt_data, 'YYYY-MM-DD') AS data, to_char(${dataGlosa}, 'YYYY-MM-DD') AS dt_glosa,
              pl.cd_fornecedor AS conv, COALESCE(pr.cd_modalidade, sl.cd_modalidade) AS modal, e.cd_procedimento AS proc,
              NULLIF(TRIM(e.ds_guia), '') AS guia, f.cd_lancamento AS lote, TRIM(g.ds_codigo) AS codigo, COALESCE(TRIM(g.ds_glosa), NULLIF(TRIM(e.ds_glosa), '')) AS motivo,
-             COALESCE(e.nr_vl_convenio, 0) AS valor_exame, COALESCE(e.nr_vl_glosa, 0) AS glosa,
+             COALESCE(e.nr_vl_convenio, 0) AS valor_exame, ${valorGlosa} AS glosa,
              to_char(COALESCE(e.dt_recurso, eg.dt_recurso), 'YYYY-MM-DD') AS dt_recurso, COALESCE(eg.recorrido, 0) AS recorrido, COALESCE(eg.recebido, 0) AS recebido,
-             to_char(eg.dt_recebimento, 'YYYY-MM-DD') AS dt_recebimento, e.sn_glosa_aceite AS aceite, NULLIF(TRIM(e.ds_glosa_justificativa), '') AS justificativa,
+             to_char(eg.dt_recebimento, 'YYYY-MM-DD') AS dt_recebimento, (e.sn_glosa_aceite IS TRUE OR e.sn_perda IS TRUE) AS aceite, (${valorRegistrado} = 0) AS estimada, (e.sn_perda IS TRUE) AS perda, ${pago} AS pago, to_char(e.dt_conciliacao, 'YYYY-MM-DD') AS dt_conciliacao, fr.recebida AS fatura_recebida, NULLIF(TRIM(e.ds_glosa_justificativa), '') AS justificativa,
              COALESCE(NULLIF(TRIM(e.nr_glosa_protocolo), ''), NULLIF(TRIM(e.nr_glosa_lote), '')) AS protocolo
       FROM ${exames}
       LEFT JOIN tiss_glosas g ON g.cd_glosa = e.cd_glosa_tiss
+      ${reg}
       LEFT JOIN LATERAL (
-        SELECT MAX(x.dt_recurso) AS dt_recurso, SUM(COALESCE(x.nr_recurso, 0)) AS recorrido, SUM(COALESCE(x.nr_recebimento, 0)) AS recebido, MAX(x.dt_recebimento) AS dt_recebimento
-        FROM exames_glosas x WHERE x.cd_exame = e.cd_exame
-      ) eg ON true
+        SELECT BOOL_AND(p.dt_realizacao IS NOT NULL) AS recebida FROM pagamentos p WHERE p.cd_lancamento = f.cd_lancamento
+      ) fr ON f.cd_lancamento IS NOT NULL
       WHERE ${w} AND ${ehGlosa}
-      ORDER BY COALESCE(e.nr_vl_glosa, 0) DESC LIMIT 20000`,
+      ORDER BY ${valorGlosa} DESC LIMIT 20000`,
     // Bases para as taxas: faturado e guias faturadas por convênio, modalidade e procedimento.
     prisma.$queryRaw<Array<{ conv: number | null; modal: number | null; proc: number | null; faturado: number; faturados: bigint; guias: bigint }>>`
       SELECT pl.cd_fornecedor AS conv, COALESCE(pr.cd_modalidade, sl.cd_modalidade) AS modal, e.cd_procedimento AS proc,
@@ -219,10 +238,10 @@ async function glosas(f: Filtros) {
       GROUP BY 1, 2`,
     // Histórico de 12 meses (para recorrência e aumento anormal): glosa por mês, motivo e convênio.
     prisma.$queryRaw<Array<{ mes: string; codigo: string | null; conv: number | null; glosa: number; exames: bigint }>>`
-      SELECT to_char(a.dt_data, 'YYYY-MM') AS mes, TRIM(g.ds_codigo) AS codigo, pl.cd_fornecedor AS conv,
-             SUM(COALESCE(e.nr_vl_glosa, 0)) AS glosa, COUNT(*) AS exames
-      FROM ${exames} LEFT JOIN tiss_glosas g ON g.cd_glosa = e.cd_glosa_tiss
-      WHERE a.dt_data > ${f.fim}::date - 365 AND a.dt_data <= ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1 AND ${ehGlosa}
+      SELECT to_char(COALESCE(${dataGlosa}, a.dt_data), 'YYYY-MM') AS mes, TRIM(g.ds_codigo) AS codigo, pl.cd_fornecedor AS conv,
+             SUM(${valorGlosa}) AS glosa, COUNT(*) AS exames
+      FROM ${exames} LEFT JOIN tiss_glosas g ON g.cd_glosa = e.cd_glosa_tiss ${reg}
+      WHERE COALESCE(${dataGlosa}, a.dt_data) > ${f.fim}::date - 365 AND COALESCE(${dataGlosa}, a.dt_data) <= ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1 AND ${ehGlosa}
         ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
       GROUP BY 1, 2, 3`,
   ])
@@ -235,7 +254,7 @@ async function glosas(f: Filtros) {
     exames: lista.map(r => ({
       cdExame: Number(r.cd_exame), cdAtendimento: Number(r.cd_atendimento), data: r.data, dataGlosa: r.dt_glosa, cdConvenio: id(r.conv), cdModalidade: id(r.modal), cdProcedimento: id(r.proc),
       guia: r.guia, lote: id(r.lote), codigo: r.codigo, motivo: r.motivo, valorExame: num(r.valor_exame), glosa: num(r.glosa),
-      dataRecurso: r.dt_recurso, recorrido: num(r.recorrido), recebido: num(r.recebido), dataRecebimento: r.dt_recebimento, aceite: r.aceite === true, justificativa: r.justificativa, protocolo: r.protocolo,
+      dataRecurso: r.dt_recurso, recorrido: num(r.recorrido), recebido: num(r.recebido), dataRecebimento: r.dt_recebimento, aceite: r.aceite === true, estimada: r.estimada === true, perda: r.perda === true, pago: num(r.pago), dataConciliacao: r.dt_conciliacao, faturaRecebida: r.fatura_recebida, justificativa: r.justificativa, protocolo: r.protocolo,
     })),
     limite: 20000,
     base: base.map(r => ({ cdConvenio: id(r.conv), cdModalidade: id(r.modal), cdProcedimento: id(r.proc), faturado: num(r.faturado), faturados: num(r.faturados), guias: num(r.guias) })),

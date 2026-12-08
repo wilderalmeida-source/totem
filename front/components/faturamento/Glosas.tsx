@@ -17,11 +17,15 @@ const R = (n: number) => formatarReais(n, true);
 const fmtN = (n: number) => Math.round(n).toLocaleString("pt-BR");
 const fmtP = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
 const data = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
-type Dim = "convenio" | "modalidade" | "procedimento" | "motivo" | "categoria";
+type Dim = "convenio" | "modalidade" | "procedimento" | "motivo" | "categoria" | "tipo" | "status";
+const tipo = (e: ExameGlosado) => (e.perda ? "Perda" : "Glosa");
+const statusFatura = (e: ExameGlosado) => (e.faturaRecebida === true ? "Recebido" : e.faturaRecebida === false ? "Não recebido" : "Sem fatura");
 
 export default function GlosasRecursos() {
   const [f, setF] = useFiltrosFaturamento("trimestre");
-  const { dados, carregando, erro, atualizar } = useResumo<RespostaGlosas>("/api/backend/clinux/faturamento/glosas", f);
+  // Nesta tela o padrao e a data da glosa (igual ao relatorio de glosas do Clinux); "envio" no back = data da glosa.
+  const [baseGlosa, setBaseGlosa] = useState<"envio" | "realizacao">("envio");
+  const { dados, carregando, erro, atualizar } = useResumo<RespostaGlosas>("/api/backend/clinux/faturamento/glosas", { ...f, base: baseGlosa });
   const [dim, setDim] = useState<Dim>("convenio");
   const [taxaDim, setTaxaDim] = useState<"convenio" | "modalidade" | "procedimento">("convenio");
   const [filtroRecurso, setFiltroRecurso] = useState<"todas" | SituacaoRecurso>("todas");
@@ -47,7 +51,8 @@ export default function GlosasRecursos() {
       return [...m.values()].sort((a, b) => b.glosa - a.glosa);
     };
     return {
-      glosa, exames: ex.length, guias: new Set(ex.map(e => e.guia).filter(Boolean)).size, procedimentos: new Set(ex.map(e => e.cdProcedimento)).size,
+      glosa, exames: ex.length, estimadas: ex.filter(e => e.estimada).length,
+      perdas: ex.filter(e => e.perda).length, valorPerdas: somaG(ex.filter(e => e.perda)), guias: new Set(ex.map(e => e.guia).filter(Boolean)).size, procedimentos: new Set(ex.map(e => e.cdProcedimento)).size,
       taxa: pct(glosa, faturado), pctGuias: pct(new Set(ex.map(e => e.guia).filter(Boolean)).size, guiasFat), medio: ex.length ? glosa / ex.length : 0,
       comRecurso: somaG(comRecurso), semRecurso: somaG(sit("sem_recurso")), emAnalise: somaG(sit("em_analise")), revertido: recebido, definitivas: somaG(sit("definitiva")),
       recorrido, qtdRecursos: comRecurso.length, aceitos: sit("revertido").length, negadosOuAceitos: sit("definitiva").length,
@@ -55,6 +60,7 @@ export default function GlosasRecursos() {
       por: {
         convenio: agrupar(e => nomeConv(e.cdConvenio)), modalidade: agrupar(e => nomeMod(e.cdModalidade)), procedimento: agrupar(e => nomeProc(e.cdProcedimento)),
         motivo: agrupar(nomeMotivo), categoria: agrupar(e => ROTULO_CATEGORIA_GLOSA[categoriaGlosa(e.codigo)]),
+        tipo: agrupar(tipo), status: agrupar(statusFatura),
       },
       competencia: agrupar(e => e.data.slice(0, 7)).sort((a, b) => a.chave.localeCompare(b.chave)),
       retornoData: agrupar(e => (e.dataGlosa ?? "").slice(0, 7)).filter(x => x.chave).sort((a, b) => a.chave.localeCompare(b.chave)),
@@ -83,8 +89,8 @@ export default function GlosasRecursos() {
   }, [dados]);
 
   function exportar() {
-    const cab = ["Exame", "Atendimento", "Data do exame", "Data da glosa", "Convênio", "Modalidade", "Procedimento", "Guia", "Lote", "Código", "Motivo", "Categoria", "Valor do exame", "Glosa", "Recurso em", "Recorrido", "Recebido", "Recebido em", "Situação do recurso", "Protocolo", "Justificativa"];
-    const corpo = lista.map(e => [e.cdExame, e.cdAtendimento, e.data, e.dataGlosa ?? "", nomeConv(e.cdConvenio), nomeMod(e.cdModalidade), nomeProc(e.cdProcedimento), e.guia ?? "", e.lote ?? "", e.codigo ?? "", e.motivo ?? "", ROTULO_CATEGORIA_GLOSA[categoriaGlosa(e.codigo)], e.valorExame.toFixed(2).replace(".", ","), e.glosa.toFixed(2).replace(".", ","), e.dataRecurso ?? "", e.recorrido.toFixed(2).replace(".", ","), e.recebido.toFixed(2).replace(".", ","), e.dataRecebimento ?? "", ROTULO_RECURSO[situacaoRecurso(e)], e.protocolo ?? "", e.justificativa ?? ""]);
+    const cab = ["Exame", "Atendimento", "Data do exame", "Data da glosa", "Convênio", "Modalidade", "Procedimento", "Guia", "Lote", "Tipo (glosa/perda)", "Status da fatura", "Código", "Motivo", "Categoria", "Valor do exame", "Recebido do exame", "Glosa", "Recurso em", "Recorrido", "Recebido", "Recebido em", "Situação do recurso", "Protocolo", "Justificativa"];
+    const corpo = lista.map(e => [e.cdExame, e.cdAtendimento, e.data, e.dataGlosa ?? "", nomeConv(e.cdConvenio), nomeMod(e.cdModalidade), nomeProc(e.cdProcedimento), e.guia ?? "", e.lote ?? "", tipo(e), statusFatura(e), e.codigo ?? "", e.motivo ?? "", ROTULO_CATEGORIA_GLOSA[categoriaGlosa(e.codigo)], e.valorExame.toFixed(2).replace(".", ","), (e.pago ?? 0).toFixed(2).replace(".", ","), e.glosa.toFixed(2).replace(".", ","), e.dataRecurso ?? "", e.recorrido.toFixed(2).replace(".", ","), e.recebido.toFixed(2).replace(".", ","), e.dataRecebimento ?? "", ROTULO_RECURSO[situacaoRecurso(e)], e.protocolo ?? "", e.justificativa ?? ""]);
     const csv = [cab, ...corpo].map(l => l.map(y => `"${String(y).replace(/"/g, '""')}"`).join(";")).join("\n");
     const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = `glosas-${f.inicio}-a-${f.fim}.csv`; a.click(); URL.revokeObjectURL(url);
@@ -96,18 +102,21 @@ export default function GlosasRecursos() {
       <div className="mx-auto max-w-[1400px] space-y-6 pb-20">
         <CabecalhoFaturamento atual="/faturamento/glosas" titulo="Glosas e recursos" icone={ShieldAlert} descricao="Glosas registradas nos exames do Clinux (motivo TISS), recursos e valores revertidos."
           atualizadoEm={dados?.atualizadoEm} carregando={carregando} onAtualizar={atualizar} />
-        <BarraFiltros f={f} setF={setF} />
-        <p className="-mt-3 px-1 text-xs text-slate-500">Nesta tela, “Data de envio” filtra pela <b>data da glosa</b> (retorno da operadora).</p>
+        <BarraFiltros f={f} setF={setF} comBase={false} />
+        <div className="-mt-3 flex flex-wrap items-center gap-3 px-1">
+          <Alternador valor={baseGlosa} onChange={x => setBaseGlosa(x as "envio" | "realizacao")} opcoes={[["envio", "Data da glosa"], ["realizacao", "Data do exame"]]} />
+          <span className="text-xs text-slate-500">{baseGlosa === "envio" ? "Glosas lançadas no período, de exames de qualquer data (como o relatório de glosas do Clinux)." : "Glosas dos exames realizados no período."}</span>
+        </div>
         {erro && <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"><AlertTriangle size={18} />{erro}</div>}
 
         {dados && v && (
           <div className="space-y-8">
             <Secao titulo="Glosas">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Kpi titulo="Valor inicialmente glosado" valor={R(v.glosa)} icone={ShieldAlert} variacao={null} detalhe={`${fmtN(v.exames)} procedimentos glosados · valor médio ${formatarReais(v.medio)}`} destaque={COR.critico} />
+                <Kpi titulo="Valor inicialmente glosado" valor={R(v.glosa)} icone={ShieldAlert} variacao={null} detalhe={`${fmtN(v.exames)} procedimentos glosados · valor médio ${formatarReais(v.medio)}${v.estimadas ? ` · ${fmtN(v.estimadas)} sem valor gravado no Clinux (considerado o valor do exame)` : ""}`} destaque={COR.critico} />
                 <Kpi titulo="Percentual de glosa inicial" valor={fmtP(v.taxa)} icone={BadgePercent} variacao={null} detalhe="glosado ÷ faturado dos exames do período" destaque={COR.critico} />
                 <Kpi titulo="Guias glosadas" valor={fmtN(v.guias)} icone={Receipt} variacao={null} detalhe={`${fmtP(v.pctGuias)} das guias faturadas · ${fmtN(v.procedimentos)} procedimentos diferentes`} destaque={COR.atencao} />
-                <Kpi titulo="Glosas definitivas" valor={R(v.definitivas)} icone={Gavel} variacao={null} detalhe="glosa aceita no Clinux" destaque={COR.texto} />
+                <Kpi titulo="Glosas definitivas" valor={R(v.definitivas)} icone={Gavel} variacao={null} detalhe={`glosa aceita ou perda no Clinux · ${fmtN(v.perdas)} perdas (${R(v.valorPerdas)})`} destaque={COR.texto} />
               </div>
             </Secao>
 
@@ -122,7 +131,7 @@ export default function GlosasRecursos() {
 
             <div className="grid gap-6 xl:grid-cols-2">
               <Painel titulo="Glosas por" icone={Layers}
-                acao={<Alternador valor={dim} onChange={x => setDim(x as Dim)} opcoes={[["convenio", "Convênio"], ["modalidade", "Modalidade"], ["procedimento", "Procedimento"], ["motivo", "Motivo"], ["categoria", "Categoria"]]} />}>
+                acao={<Alternador valor={dim} onChange={x => setDim(x as Dim)} opcoes={[["convenio", "Convênio"], ["modalidade", "Modalidade"], ["procedimento", "Procedimento"], ["motivo", "Motivo"], ["categoria", "Categoria"], ["tipo", "Glosa/perda"], ["status", "Status"]]} />}>
                 <RankingBarras itens={v.por[dim].map(g => ({ chave: g.chave, nome: g.chave, valor: g.glosa, detalhe: `${fmtN(g.exames)} proc.${g.recebido ? ` · revertido ${R(g.recebido)}` : ""}` }))} cor={COR.critico} limite={12} vazio="Nenhuma glosa." />
               </Painel>
               <Painel titulo="Taxa de glosa por" subtitulo="Glosado ÷ faturado do grupo." icone={BadgePercent}
@@ -179,8 +188,8 @@ export default function GlosasRecursos() {
                             <td className="whitespace-nowrap px-3 py-2"><b>{e.cdExame}</b><span className="block text-xs text-slate-400">guia {e.guia ?? "—"} · {data(e.data)}{e.lote ? ` · lote ${e.lote}` : ""}</span></td>
                             <td className="max-w-[180px] truncate px-3 py-2">{nomeConv(e.cdConvenio)}</td>
                             <td className="max-w-[220px] truncate px-3 py-2" title={nomeProc(e.cdProcedimento)}>{nomeProc(e.cdProcedimento)}</td>
-                            <td className="max-w-[280px] px-3 py-2 text-xs"><b>{e.codigo ?? "—"}</b> {e.motivo ?? ""}<span className="block text-slate-400">{ROTULO_CATEGORIA_GLOSA[categoriaGlosa(e.codigo)]}</span></td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-red-600">{formatarReais(e.glosa)}<span className="block text-xs font-normal text-slate-400">de {formatarReais(e.valorExame)}</span></td>
+                            <td className="max-w-[280px] px-3 py-2 text-xs"><span className={`mr-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${e.perda ? "bg-slate-800 text-white" : "bg-red-100 text-red-700"}`}>{tipo(e).toUpperCase()}</span><b>{e.codigo ?? "—"}</b> {e.motivo ?? ""}<span className="block text-slate-400">{ROTULO_CATEGORIA_GLOSA[categoriaGlosa(e.codigo)]}</span></td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-red-600">{formatarReais(e.glosa)}<span className="block text-xs font-normal text-slate-400">{e.estimada ? (e.pago ? "não pago · " : "valor do exame · ") : ""}de {formatarReais(e.valorExame)}{e.pago ? <span className="block text-emerald-700">recebido {formatarReais(e.pago)}{e.dataConciliacao ? ` em ${data(e.dataConciliacao)}` : ""}</span> : null}<span className={`block font-semibold ${e.faturaRecebida ? "text-emerald-700" : "text-amber-700"}`}>{statusFatura(e)}</span></span></td>
                             <td className="px-3 py-2 text-xs"><span className={`rounded-full px-2 py-0.5 font-bold ${s === "revertido" ? "bg-emerald-100 text-emerald-800" : s === "em_analise" ? "bg-amber-100 text-amber-800" : s === "definitiva" ? "bg-slate-200 text-slate-700" : "bg-slate-100 text-slate-500"}`}>{ROTULO_RECURSO[s]}</span>
                               {e.dataRecurso && <span className="block text-slate-500">em {data(e.dataRecurso)}{e.recorrido ? ` · ${formatarReais(e.recorrido)}` : ""}</span>}
                               {e.recebido > 0 && <span className="block text-emerald-700">recebido {formatarReais(e.recebido)} {e.dataRecebimento ? `em ${data(e.dataRecebimento)}` : ""}</span>}

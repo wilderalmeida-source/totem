@@ -1,4 +1,10 @@
 import {
+  Stethoscope,
+  Handshake,
+  HandCoins,
+  Target,
+  CalendarDays,
+  CalendarCheck,
   AudioLines,
   Briefcase,
   Cpu,
@@ -58,15 +64,16 @@ export type AdminSection = {
 }
 
 // Categorias dos Analíticos: cada uma tem uma página com os seus dashboards (um botão para cada).
-export type CategoriaAnalitico = 'recepcao' | 'direcao' | 'financeiro' | 'faturamento' | 'experiencia'
+export type CategoriaAnalitico = 'recepcao' | 'direcao' | 'financeiro' | 'faturamento' | 'experiencia' | 'comercial'
 export const CATEGORIAS_ANALITICOS: Record<CategoriaAnalitico, { href: string; label: string; title: string; description: string; icon: LucideIcon }> = {
   recepcao: { href: '/analiticos/recepcao', label: 'Recepção', title: 'Recepção e atendimento', description: 'Tempo de espera, desempenho da recepção e erros de atendimento.', icon: ConciergeBell },
   direcao: { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Painel executivo da diretoria e produção médica (laudos).', icon: Briefcase },
+  comercial: { href: '/analiticos/comercial', label: 'Comercial', title: 'Comercial', description: 'Médicos solicitantes: quem encaminha, quanto pesa no faturamento e quem está deixando de encaminhar.', icon: Handshake },
   faturamento: { href: '/analiticos/faturamento', label: 'Faturamento', title: 'Faturamento', description: 'Produção, faturamento por convênio, produção pendente, lotes, glosas e auditoria.', icon: FileSpreadsheet },
   financeiro: { href: '/analiticos/financeiro', label: 'Financeiro', title: 'Financeiro', description: 'Visão geral, fluxo de caixa, contas a receber, contas a pagar e DRE.', icon: Wallet },
   experiencia: { href: '/analiticos/experiencia', label: 'Experiência do paciente', title: 'Experiência do paciente', description: 'NPS das pesquisas da clínica e avaliações do Google: promotores, neutros e detratores.', icon: Smile },
 }
-export const ORDEM_CATEGORIAS: CategoriaAnalitico[] = ['recepcao', 'direcao', 'faturamento', 'financeiro', 'experiencia']
+export const ORDEM_CATEGORIAS: CategoriaAnalitico[] = ['recepcao', 'direcao', 'comercial', 'faturamento', 'financeiro', 'experiencia']
 
 // As duas áreas com página própria (botões da Central e seletor do menu lateral).
 export const ADMIN_AREAS = {
@@ -82,6 +89,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: ADMIN_AREAS.analiticos.href, label: 'Visão geral', title: ADMIN_AREAS.analiticos.title, description: ADMIN_AREAS.analiticos.description, icon: ADMIN_AREAS.analiticos.icon, permission: null, area: 'central' },
   { href: '/analiticos/recepcao', label: 'Recepção', title: 'Recepção e atendimento', description: 'Dashboards da recepção.', icon: ConciergeBell, permission: null, area: 'central' },
   { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Dashboards da direção.', icon: Briefcase, permission: null, area: 'central' },
+  { href: '/analiticos/comercial', label: 'Comercial', title: 'Comercial', description: 'Dashboards comerciais.', icon: Handshake, permission: null, area: 'central' },
+  { href: '/comercial/solicitantes', label: 'Médicos solicitantes', title: 'Médicos solicitantes', description: 'Ranking de quem encaminha, participação no faturamento, crescimento, último encaminhamento e alerta de quem parou ou está em queda.', icon: Stethoscope, permission: 'COMERCIAL', area: 'analiticos', categoria: 'comercial' },
+  { href: '/comercial/metas', label: 'Metas de exames', title: 'Metas de exames', description: 'Exames por modalidade no mês em tempo real contra a meta: % atingido, ritmo esperado, quanto falta por dia útil e agendados.', icon: Target, permission: 'COMERCIAL', area: 'analiticos', categoria: 'comercial' },
+  { href: '/comercial/visitas', label: 'Agenda de visitas', title: 'Agenda de visitas', description: 'Agendar e registrar as visitas do comercial aos médicos solicitantes.', icon: CalendarDays, permission: 'COMERCIAL', area: 'analiticos', categoria: 'comercial' },
+  { href: '/comercial/visitas/efeito', label: 'Efeito das visitas', title: 'Efeito das visitas', description: 'Exames do médico 90 dias antes × depois da visita e desempenho de cada colaborador do comercial.', icon: CalendarCheck, permission: 'COMERCIAL', area: 'analiticos', categoria: 'comercial' },
   { href: '/analiticos/faturamento', label: 'Faturamento', title: 'Faturamento', description: 'Dashboards de faturamento.', icon: FileSpreadsheet, permission: null, area: 'central' },
   { href: '/analiticos/financeiro', label: 'Financeiro', title: 'Financeiro', description: 'Dashboards financeiros.', icon: Wallet, permission: null, area: 'central' },
   { href: '/analiticos/experiencia', label: 'Experiência do paciente', title: 'Experiência do paciente', description: 'Dashboards de satisfação dos pacientes.', icon: Smile, permission: null, area: 'central' },
@@ -105,6 +117,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/financeiro/pagar', label: 'Contas a pagar', title: 'Contas a pagar', description: 'Obrigações dos próximos dias, fornecedores, categorias, centros de custo, juros, descontos e prazos.', icon: Receipt, permission: 'FINANCEIRO', area: 'analiticos', categoria: 'financeiro' },
   { href: '/financeiro/exames', label: 'Exames e auditoria', title: 'Exames e auditoria', description: 'Ticket médio por modalidade e exames com valor muito acima ou abaixo do normal, com paciente e atendimento para auditoria.', icon: ShieldAlert, permission: 'FINANCEIRO', area: 'analiticos', categoria: 'financeiro' },
   { href: '/dre', label: 'DRE', title: 'DRE — Demonstração do Resultado', description: 'DRE por competência no padrão CPC: mensal, trimestral, anual, acumulada, análise vertical e horizontal, até o lançamento.', icon: TableProperties, permission: 'DRE', area: 'analiticos', categoria: 'financeiro' },
+  { href: '/repasse', label: 'Produtividade e repasse médico', title: 'Produtividade e repasse médico', description: 'Exames de cada médico executor por modalidade, repasse já calculado pelo Clinux e previsão do que ainda falta calcular.', icon: HandCoins, permission: 'REPASSE', area: 'analiticos', categoria: 'financeiro' },
   { href: '/diretoria', label: 'Diretoria', title: 'Dashboard da Diretoria', description: 'Receita, EBITDA, lucro, caixa, contas a receber e a pagar, faturamento, glosas e rankings executivos.', icon: Briefcase, permission: 'DIRETORIA', area: 'analiticos', categoria: 'direcao' },
   { href: '/laudos', label: 'Laudos', title: 'Laudos', description: 'Médicos que mais laudam, tempo de laudo, atrasos, revisões e retificações.', icon: FileText, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },
   { href: '/maquinas', label: 'Máquinas e agenda', title: 'Máquinas e agenda', description: 'Atraso da agenda por modalidade e sala, pacientes atendidos fora de ordem, máquina parada e ocupação.', icon: Cpu, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },

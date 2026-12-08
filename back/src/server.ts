@@ -46,6 +46,9 @@ import { fluxoCaixaRoutes } from "./routes/fluxo-caixa";
 import { faturamentoRoutes } from "./routes/faturamento";
 import { faturamentoAnalisesRoutes } from "./routes/faturamento-analises";
 import { faturamentoControleRoutes } from "./routes/faturamento-controle";
+import { comercialRoutes } from "./routes/comercial";
+import { repasseRoutes } from "./routes/repasse";
+import { comercialGestaoRoutes } from "./routes/comercial-gestao";
 import { limparLogsAntigos } from "./lib/privacidade";
 
 import { atendimentosTotemRoute } from './routes/atendimentos-totem';
@@ -132,6 +135,9 @@ async function bootstrap() {
   await fastify.register(faturamentoRoutes)
   await fastify.register(faturamentoAnalisesRoutes)
   await fastify.register(faturamentoControleRoutes)
+  await fastify.register(comercialRoutes)
+  await fastify.register(repasseRoutes)
+  await fastify.register(comercialGestaoRoutes)
   await fastify.register(ws)
   await fastify.register(pgNotify, { channel: "db_atendimentos_senhas", logRawPayload: false, })
 

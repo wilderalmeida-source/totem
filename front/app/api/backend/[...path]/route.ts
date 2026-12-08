@@ -15,7 +15,7 @@ const ALLOWED_PREFIXES = [
   "/clinux/atrasos-config",
   "/clinux/procedimentos", "/clinux/recepcoes-modalidades",
   "/clinux/salas", "/clinux/senhas", "/clinux/voice", "/clinux/admin", "/clinux/audit",
-  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento",
+  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse",
 ] as const;
 
 function pathAllowed(pathname: string) {
@@ -36,7 +36,7 @@ function requiresAdmin(pathname: string, method: string) {
   if (pathname.startsWith("/clinux/admin")) return true;
   if (pathname.startsWith("/clinux/dashboard")) return true;
   if (pathname.startsWith("/clinux/nps")) return true;
-  if (pathname.startsWith("/clinux/diretoria") || pathname.startsWith("/clinux/financeiro") || pathname.startsWith("/clinux/dre") || pathname.startsWith("/clinux/faturamento")) return true;
+  if (pathname.startsWith("/clinux/diretoria") || pathname.startsWith("/clinux/financeiro") || pathname.startsWith("/clinux/dre") || pathname.startsWith("/clinux/faturamento") || pathname.startsWith("/clinux/comercial") || pathname.startsWith("/clinux/repasse")) return true;
   if (pathname.startsWith("/clinux/audit") && method === "GET") return true;
   return false;
 }
@@ -56,6 +56,8 @@ function requiredPermission(pathname: string, method = 'GET') {
   if (pathname.startsWith('/clinux/diretoria')) return 'DIRETORIA'
   if (pathname.startsWith('/clinux/financeiro')) return 'FINANCEIRO'
   if (pathname.startsWith('/clinux/faturamento')) return 'FATURAMENTO'
+  if (pathname.startsWith('/clinux/comercial')) return 'COMERCIAL'
+  if (pathname.startsWith('/clinux/repasse')) return 'REPASSE'
   // DRE: ver exige DRE; alterar a estrutura (associação das contas) exige DRE_CONFIG.
   if (pathname.startsWith('/clinux/dre/estrutura') && method !== 'GET') return 'DRE_CONFIG'
   if (pathname.startsWith('/clinux/dre/orcamento') && method !== 'GET') return 'DRE_CONFIG'
@@ -145,6 +147,8 @@ async function proxy(request: NextRequest, context: RouteContext) {
   if (adminSession) headers.set('x-admin-actor', adminSession.sub);
   // NPS: nome e telefone dos detratores só para quem tem NPS_CONTATOS (o back só os envia com este cabeçalho).
   if (pathname.startsWith('/clinux/nps') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('NPS_CONTATOS'))) headers.set('x-nps-contatos', '1');
+  // Comercial: gestão altera metas e as visitas de toda a equipe; os demais só as próprias visitas.
+  if (pathname.startsWith('/clinux/comercial') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('COMERCIAL_GESTAO'))) headers.set('x-comercial-gestao', '1');
   for (const name of ['x-flow-id', 'x-device-id']) { const value = request.headers.get(name); if (value && /^[a-zA-Z0-9_.:-]{1,100}$/.test(value)) headers.set(name, value) }
   const contentType = request.headers.get("content-type");
   const accept = request.headers.get("accept");

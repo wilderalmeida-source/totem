@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
+import { temGlosa, valorGlosa } from '../lib/glosa-sql'
 import { comCache, dataIso, erro, exames, filtros, num, type Filtros } from './faturamento'
 
 // Faturamento — rodada 2: guias e autorizações, demonstrativos de retorno (TISS), produtividade e auditoria automática.
@@ -193,9 +194,9 @@ async function produtividade(f: FiltrosSimples) {
       GROUP BY 1`,
     // Rejeições (glosas registradas) por mês da glosa.
     prisma.$queryRaw<Array<{ mes: string; glosas: bigint; valor: number }>>`
-      SELECT to_char(e.dt_glosa, 'YYYY-MM') AS mes, COUNT(*) AS glosas, SUM(COALESCE(e.nr_vl_glosa, 0)) AS valor
+      SELECT to_char(e.dt_glosa, 'YYYY-MM') AS mes, COUNT(*) AS glosas, SUM(${valorGlosa}) AS valor
       FROM exames e LEFT JOIN planos pl ON pl.cd_plano = e.cd_plano
-      WHERE e.dt_glosa BETWEEN ${f.inicio}::date AND ${f.fim}::date AND (COALESCE(e.nr_vl_glosa, 0) > 0 OR e.cd_glosa_tiss IS NOT NULL)
+      WHERE e.dt_glosa BETWEEN ${f.inicio}::date AND ${f.fim}::date AND ${temGlosa}
         ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
       GROUP BY 1`,
     // Retrabalho: exames das faturas do período que já estiveram em outra fatura (troca registrada no log do Clinux).
@@ -297,13 +298,13 @@ function verificacoes(f: FiltrosSimples): Verificacao[] {
           AND upper(COALESCE(m2.ds_modalidade, '')) NOT LIKE '%TOTEM%'
         ORDER BY e.nr_vl_convenio DESC NULLS LAST LIMIT 200` },
     { id: 'glosa_sem_guia', titulo: 'Glosas sem guia identificada', gravidade: 'baixa', descricao: 'Exame glosado sem número de guia.',
-      sql: Prisma.sql`SELECT ${item(Prisma.sql`'glosa de ' || to_char(COALESCE(e.nr_vl_glosa, 0), 'FM999G999G990D00')`)} FROM ${base}
-        WHERE ${per} ${conv} AND (COALESCE(e.nr_vl_glosa, 0) > 0 OR e.cd_glosa_tiss IS NOT NULL) AND NULLIF(TRIM(e.ds_guia), '') IS NULL
-        ORDER BY e.nr_vl_glosa DESC NULLS LAST LIMIT 200` },
+      sql: Prisma.sql`SELECT ${item(Prisma.sql`'glosa de ' || to_char(${valorGlosa}, 'FM999G999G990D00')`)} FROM ${base}
+        WHERE ${per} ${conv} AND ${temGlosa} AND NULLIF(TRIM(e.ds_guia), '') IS NULL
+        ORDER BY ${valorGlosa} DESC NULLS LAST LIMIT 200` },
     { id: 'recurso_sem_glosa', titulo: 'Recursos sem glosa correspondente', gravidade: 'baixa', descricao: 'Recurso registrado em exame sem glosa.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`'recurso em ' || to_char(COALESCE(e.dt_recurso, eg.dt_recurso), 'DD/MM/YYYY')`)} FROM ${base}
         LEFT JOIN LATERAL (SELECT MAX(x.dt_recurso) AS dt_recurso FROM exames_glosas x WHERE x.cd_exame = e.cd_exame) eg ON true
-        WHERE ${per} ${conv} AND (e.dt_recurso IS NOT NULL OR eg.dt_recurso IS NOT NULL) AND COALESCE(e.nr_vl_glosa, 0) = 0 AND e.cd_glosa_tiss IS NULL
+        WHERE ${per} ${conv} AND (e.dt_recurso IS NOT NULL OR eg.dt_recurso IS NOT NULL) AND NOT ${temGlosa}
         ORDER BY a.dt_data LIMIT 200` },
   ]
 }
