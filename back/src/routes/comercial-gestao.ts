@@ -3,9 +3,11 @@ import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { PrismaLog } from '../../config/prismalog'
 import { baseSolicitante } from './comercial'
+import { lerConfigAnalise } from '../lib/config-analises'
 import {
   atualizarVisita, criarVisita, excluirVisita, lerMetas, listarVisitas, obterVisita, salvarMetas, ultimoMesComMetas, visitasRealizadas, type DadosVisita,
 } from '../lib/comercial-dados'
+import { enviarPara, pushConfigurado, registrarDispositivo, removerDispositivo } from '../lib/comercial-push'
 
 // Comercial - metas de exames por modalidade (tempo real) e agenda de visitas aos medicos solicitantes.
 //   Realizado = exame de atendimento nao cancelado em que o paciente ja passou pela recepcao (ficha, entrada ou saida).
@@ -43,7 +45,7 @@ async function comCache<T>(chave: string, atualizar: boolean, ms: number, calc: 
 async function painelMetas(mes: string) {
   const inicio = `${mes}-01`
   const hoje = hojeBr()
-  const [exames, porDia, anterior, dias] = await Promise.all([
+  const [exames, porDia, anterior, dias, vagas] = await Promise.all([
     // Por modalidade no mes: realizados (ate agora) e agendados (de hoje em diante, ainda nao realizados).
     prisma.$queryRawUnsafe<Array<{ modalidade: number | null; realizados: bigint; agendados: bigint; hoje: bigint }>>(`
       SELECT COALESCE(pr.cd_modalidade, sl.cd_modalidade) AS modalidade,
@@ -75,9 +77,23 @@ async function painelMetas(mes: string) {
       SELECT to_char(g::date, 'YYYY-MM-DD') AS dia,
              (EXTRACT(ISODOW FROM g) < 6 AND NOT EXISTS (SELECT 1 FROM feriados f WHERE f.dt_data = g::date AND f.sn_feriado IS DISTINCT FROM false)) AS util
       FROM generate_series($1::date, ($1::date + interval '1 month' - interval '1 day')::date, interval '1 day') g`, inicio),
+    // Vagas da agenda: cada linha de horarios e uma vaga (sala, dia da semana 1=domingo..7=sabado, inicio-fim),
+    // valida entre dt_entrada e dt_saida. Em feriado so contam os horarios daquele feriado; nos demais dias, os
+    // horarios de feriado ficam fora. Mesma sala + dia + hora de inicio conta uma vez (periodos sobrepostos).
+    prisma.$queryRawUnsafe<Array<{ modalidade: number | null; mes: bigint; ate_hoje: bigint }>>(`
+      SELECT s.cd_modalidade AS modalidade,
+             COUNT(DISTINCT (g::date, h.cd_sala, h.dt_inicio)) AS mes,
+             COUNT(DISTINCT (g::date, h.cd_sala, h.dt_inicio)) FILTER (WHERE g::date <= $2::date) AS ate_hoje
+      FROM generate_series($1::date, ($1::date + interval '1 month' - interval '1 day')::date, interval '1 day') g
+      LEFT JOIN feriados fe ON fe.dt_data = g::date AND fe.sn_feriado IS DISTINCT FROM false
+      JOIN horarios h ON h.nr_semana = EXTRACT(DOW FROM g)::int + 1
+        AND (h.dt_entrada IS NULL OR h.dt_entrada <= g::date) AND (h.dt_saida IS NULL OR h.dt_saida >= g::date)
+        AND ((fe.cd_feriado IS NULL AND h.cd_feriado IS NULL) OR (fe.cd_feriado IS NOT NULL AND h.cd_feriado = fe.cd_feriado))
+      JOIN salas s ON s.cd_sala = h.cd_sala
+      GROUP BY 1`, inicio, hoje),
   ])
   const metas = await lerMetas(mes)
-  const ids = [...new Set([...exames.map(x => x.modalidade), ...metas.map(m => m.modalidade)].filter(x => x !== null).map(Number))]
+  const ids = [...new Set([...exames.map(x => x.modalidade), ...metas.map(m => m.modalidade), ...vagas.map(v => v.modalidade)].filter(x => x !== null).map(Number))]
   const nomes = ids.length ? await prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`SELECT cd_modalidade AS id, TRIM(ds_modalidade) AS nome FROM modalidades WHERE cd_modalidade = ANY(${ids}::int[])` : []
   const anteriorMes = metas.length ? null : await ultimoMesComMetas(mes)
   return {
@@ -88,6 +104,7 @@ async function painelMetas(mes: string) {
     porDia: porDia.map(r => ({ dia: r.dia, modalidade: id(r.modalidade), realizados: num(r.realizados) })),
     mesAnterior: anterior.map(r => ({ modalidade: id(r.modalidade), total: num(r.total), ateDia: num(r.ate_dia) })),
     dias: dias.map(d => ({ dia: d.dia, util: d.util === true })),
+    vagas: vagas.map(v => ({ modalidade: id(v.modalidade), mes: num(v.mes), ateHoje: num(v.ate_hoje) })),
     nomes: Object.fromEntries(nomes.map(n => [Number(n.id), n.nome ?? `Modalidade ${n.id}`])),
     atualizadoEm: new Date().toISOString(),
   }
@@ -156,7 +173,21 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     const nome = await nomeMedico(c.data.cdMedico)
     if (!nome) return reply.code(400).send({ error: 'Médico não encontrado no Clinux.' })
     const dados: DadosVisita = { ...c.data, responsavel, medicoNome: nome, local: c.data.local ?? null, objetivo: c.data.objetivo ?? null, resultado: c.data.resultado ?? null }
-    return criarVisita(dados, eu)
+    const visita = await criarVisita(dados, eu)
+    // Visita marcada pela gestao para outra pessoa: avisa no celular de quem vai fazer.
+    if (responsavel !== eu && visita.status === 'agendada') {
+      const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(visita.inicio))
+      enviarPara(responsavel, { titulo: 'Nova visita agendada para você', corpo: `${visita.medicoNome} - ${quando}`, url: `/comercial/visitas?visita=${visita.id}` })
+        .catch(err => request.log.warn({ err }, 'comercial push nova visita'))
+    }
+    return visita
+  })
+
+  fastify.get('/clinux/comercial/visitas/:id', async (request, reply) => {
+    const vid = z.coerce.number().int().positive().safeParse((request.params as { id: string }).id)
+    if (!vid.success) return reply.code(400).send({ error: 'Visita inválida.' })
+    const v = await obterVisita(vid.data)
+    return v ?? reply.code(404).send({ error: 'Visita não encontrada.' })
   })
 
   fastify.put('/clinux/comercial/visitas/:id', async (request, reply) => {
@@ -181,6 +212,28 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     if (!gestor(request.headers) && atual.responsavel !== ator(request.headers)) return reply.code(403).send({ error: 'Você só pode excluir as suas visitas.' })
     await excluirVisita(vid.data)
     return { ok: true }
+  })
+
+  // Celulares do app do Comercial (notificacoes). O token so e associado ao usuario logado.
+  const tokenFcm = z.string().trim().min(20).max(4096).regex(/^[A-Za-z0-9_:\-.]+$/)
+  fastify.post('/clinux/comercial/dispositivos', async (request, reply) => {
+    const c = z.object({ token: tokenFcm, plataforma: z.enum(['android', 'ios']).default('android') }).safeParse(request.body)
+    const eu = ator(request.headers)
+    if (!c.success || eu === 'nao_identificado') return reply.code(400).send({ error: 'Dispositivo inválido.' })
+    await registrarDispositivo(c.data.token, eu, c.data.plataforma)
+    return { ok: true, configurado: pushConfigurado() }
+  })
+  fastify.delete('/clinux/comercial/dispositivos', async (request, reply) => {
+    const c = z.object({ token: tokenFcm }).safeParse(request.body)
+    if (!c.success) return reply.code(400).send({ error: 'Dispositivo inválido.' })
+    await removerDispositivo(c.data.token)
+    return { ok: true }
+  })
+  fastify.post('/clinux/comercial/dispositivos/teste', async (request, reply) => {
+    const eu = ator(request.headers)
+    if (eu === 'nao_identificado') return reply.code(400).send({ error: 'Usuário não identificado.' })
+    try { return await enviarPara(eu, { titulo: 'Notificações ativas', corpo: 'Você receberá aqui os lembretes das suas visitas.', url: '/comercial/visitas' }) }
+    catch (err) { request.log.error({ err }, 'comercial push teste'); return reply.code(502).send({ error: `Falha ao enviar: ${erro(err)}` }) }
   })
 
   // Usuarios do comercial (para a gestao atribuir visitas) e busca de medicos do Clinux.
@@ -209,8 +262,10 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     const hoje = hojeBr()
     const desde = q.data.desde ?? new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10)
     try {
-      return await comCache(`e|${desde}`, Boolean(q.data.atualizar), 10 * 60_000, async () => {
-        const visitas = await visitasRealizadas(desde)
+      // Medicos tirados da analise em "Configurar analiticos > Comercial" tambem saem do efeito das visitas.
+      const fora = new Set((await lerConfigAnalise('comercial')).medicosExcluidos)
+      return await comCache(`e|${desde}|${[...fora].join(',')}`, Boolean(q.data.atualizar), 10 * 60_000, async () => {
+        const visitas = (await visitasRealizadas(desde)).filter(v => !fora.has(v.cdMedico))
         const inicioSerie = visitas.length ? new Date(Date.parse(visitas[0].inicio) - 91 * 86_400_000).toISOString().slice(0, 10) : hoje
         const serie = await serieSolicitantes([...new Set(visitas.map(v => v.cdMedico))], inicioSerie, hoje)
         return { hoje, visitas, serie, atualizadoEm: new Date().toISOString() }

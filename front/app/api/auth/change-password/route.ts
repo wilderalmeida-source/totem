@@ -1,11 +1,12 @@
 import { recordAudit } from '@/lib/persistent-audit'
 import { NextRequest, NextResponse } from 'next/server'
 import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_TTL_SECONDS, createAdminSession, readAdminSession } from '@/lib/admin-session'
+import { sessaoExternaSegundos, sessaoValidaNaOrigem } from '@/lib/acesso-externo'
 
 export async function POST(request: NextRequest) {
   const secret = process.env.SESSION_SECRET
   const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value
-  const session = secret && token ? await readAdminSession(token, secret) : null
+  const session = sessaoValidaNaOrigem(secret && token ? await readAdminSession(token, secret) : null, request)
   if (!session || !secret) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
 
   const body = await request.json().catch(() => null) as { currentPassword?: unknown; newPassword?: unknown } | null
@@ -27,6 +28,8 @@ export async function POST(request: NextRequest) {
   recordAudit({ category: 'ADMIN', actor: session.sub, action: 'senha_alterada', step: 'seguranca' })
 
   const response = NextResponse.json({ ok: true })
-  response.cookies.set({ name: ADMIN_SESSION_COOKIE, value: await createAdminSession(session.sub, secret, false, result.permissions, { source: 'database', version: result.version }), httpOnly: true, secure: request.headers.get('x-forwarded-proto') === 'https' || request.nextUrl.protocol === 'https:', sameSite: 'strict', path: '/', maxAge: ADMIN_SESSION_TTL_SECONDS })
+  // Sessão externa continua externa (só Comercial) e com a duração de fora.
+  const ttl = session.externo ? sessaoExternaSegundos() : ADMIN_SESSION_TTL_SECONDS
+  response.cookies.set({ name: ADMIN_SESSION_COOKIE, value: await createAdminSession(session.sub, secret, false, result.permissions, { source: 'database', version: result.version }, session.externo ? { externo: true, ttlSeconds: ttl } : {}), httpOnly: true, secure: request.headers.get('x-forwarded-proto') === 'https' || request.nextUrl.protocol === 'https:', sameSite: 'strict', path: '/', maxAge: ttl })
   return response
 }

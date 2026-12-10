@@ -7,7 +7,7 @@ import { Prisma } from '../../prisma/app/generated/prisma/client'
 // Fica na coluna JSONB "analises" de configuracao_visual: { espera: {...}, desempenho: {...}, ... }.
 // Sem configuração salva, o padrão reproduz as regras antigas por nome (TOTEM, MIGRAÇÃO, CRI, Raio-X, e-Laudos).
 
-export const TELAS = ['espera', 'desempenho', 'erros', 'atrasos', 'laudos', 'maquinas'] as const
+export const TELAS = ['espera', 'desempenho', 'erros', 'atrasos', 'laudos', 'maquinas', 'comercial'] as const
 export type TelaAnalise = (typeof TELAS)[number]
 
 const ids = z.array(z.number().int().positive()).max(5000).transform(l => [...new Set(l)].sort((a, b) => a - b))
@@ -27,7 +27,8 @@ export const configAnaliseSchema = z.object({
 export type ConfigAnalise = z.infer<typeof configAnaliseSchema>
 
 // Quais partes da configuração cada tela usa (a tela de configuração mostra só essas).
-export type Escopo = { totem: boolean; medicos: boolean; convenios: boolean; laudos: boolean }
+// modalidades = false: a tela não usa a lista de modalidades. solicitantes: a lista de médicos é a de solicitantes.
+export type Escopo = { totem: boolean; medicos: boolean; convenios: boolean; laudos: boolean; modalidades?: boolean; solicitantes?: boolean }
 export const ESCOPO: Record<TelaAnalise, Escopo> = {
   espera: { totem: true, medicos: false, convenios: false, laudos: false },
   desempenho: { totem: true, medicos: true, convenios: true, laudos: false },
@@ -35,6 +36,8 @@ export const ESCOPO: Record<TelaAnalise, Escopo> = {
   atrasos: { totem: false, medicos: true, convenios: true, laudos: false },
   laudos: { totem: false, medicos: true, convenios: true, laudos: true },
   maquinas: { totem: false, medicos: true, convenios: true, laudos: false },
+  // Comercial (Medicos solicitantes e Efeito das visitas): so os medicos solicitantes que ficam fora.
+  comercial: { totem: false, medicos: true, convenios: false, laudos: false, modalidades: false, solicitantes: true },
 }
 
 const norm = (coluna: string) => Prisma.raw(`regexp_replace(translate(UPPER(${coluna}), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ', 'AAAAAEEEEIIIIOOOOOUUUUC'), '[^A-Z0-9]', '', 'g')`)
@@ -76,6 +79,7 @@ async function padroes(): Promise<Record<TelaAnalise, ConfigAnalise>> {
     laudos: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [], procedimentosRevisao: revisao, procedimentosRetificacao: retificacao, minimoExames: 10 }),
     // Máquinas e agenda: TOTEM e MIGRAÇÃO não são salas de exame.
     maquinas: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [] }),
+    comercial: base({ modalidadesExcluidas: [], modalidadesTotem: [] }),
   }
   padraoCache = { valor, expira: Date.now() + 10 * 60_000 }
   return valor
@@ -127,7 +131,7 @@ export async function salvarConfigAnalise(tela: TelaAnalise, config: ConfigAnali
 /** Listas para a tela de configuração: modalidades, médicos com atendimento ou exame no último ano, convênios com plano
  * e procedimentos (com a modalidade no nome, para achar a revisão/retificação de cada uma). */
 export async function opcoesAnalise() {
-  const [modalidades, medicos, convenios, procedimentos, executores] = await Promise.all([
+  const [modalidades, medicos, convenios, procedimentos, executores, solicitantes] = await Promise.all([
     prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`SELECT cd_modalidade AS id, TRIM(ds_modalidade) AS nome FROM modalidades ORDER BY 2`,
     prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`
       WITH usados AS (
@@ -149,7 +153,18 @@ export async function opcoesAnalise() {
         SELECT DISTINCT cd_medico FROM atendimentos WHERE cd_medico IS NOT NULL AND dt_data >= current_date - 365
       )
       SELECT md.cd_medico AS id, TRIM(md.ds_medico) AS nome FROM medicos md JOIN usados u ON u.cd_medico = md.cd_medico ORDER BY 2`,
+    // Tela Comercial: medicos solicitantes (exames.cd_medico ou exames_solicitantes) com exame no ultimo ano.
+    prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`
+      WITH ex AS (
+        SELECT e.cd_exame, e.cd_medico FROM exames e JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento
+        WHERE a.dt_data >= current_date - 365 AND a.ds_status IS DISTINCT FROM 1
+      ), usados AS (
+        SELECT cd_medico FROM ex WHERE cd_medico IS NOT NULL
+        UNION
+        SELECT s.cd_medico FROM exames_solicitantes s JOIN ex ON ex.cd_exame = s.cd_exame WHERE s.cd_medico IS NOT NULL
+      )
+      SELECT md.cd_medico AS id, TRIM(md.ds_medico) AS nome FROM medicos md JOIN usados u ON u.cd_medico = md.cd_medico ORDER BY 2`,
   ])
   const lista = (l: Array<{ id: number; nome: string | null }>) => l.map(x => ({ id: Number(x.id), nome: x.nome || `Código ${x.id}` }))
-  return { modalidades: lista(modalidades), medicos: lista(medicos), convenios: lista(convenios), procedimentos: lista(procedimentos), medicosExecutores: lista(executores) }
+  return { modalidades: lista(modalidades), medicos: lista(medicos), convenios: lista(convenios), procedimentos: lista(procedimentos), medicosExecutores: lista(executores), medicosSolicitantes: lista(solicitantes) }
 }

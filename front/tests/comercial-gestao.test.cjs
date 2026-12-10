@@ -33,7 +33,7 @@ test('metas: % atingido, ritmo esperado, necessário por dia e situação', () =
     metas: [{ modalidade: 1, meta: 460, atualizadoEm: '', atualizadoPor: '' }, { modalidade: 2, meta: 100, atualizadoEm: '', atualizadoPor: '' }, { modalidade: 3, meta: 50, atualizadoEm: '', atualizadoPor: '' }],
     metasAnteriores: null,
     modalidades: [{ modalidade: 1, realizados: 90, agendados: 200, hoje: 10 }, { modalidade: 2, realizados: 18, agendados: 0, hoje: 0 }, { modalidade: 3, realizados: 60, agendados: 0, hoje: 0 }, { modalidade: 4, realizados: 5, agendados: 0, hoje: 0 }],
-    porDia: [], mesAnterior: [{ modalidade: 1, total: 400, ateDia: 80 }], nomes: { 1: 'RM', 2: 'TC', 3: 'US', 4: 'RX' }, atualizadoEm: '',
+    porDia: [], vagas: [{ modalidade: 1, mes: 1000, ateHoje: 200 }], mesAnterior: [{ modalidade: 1, total: 400, ateDia: 80 }], nomes: { 1: 'RM', 2: 'TC', 3: 'US', 4: 'RX' }, atualizadoEm: '',
   };
   const { linhas } = montarMetas(d, 13);
   const rm = linhas.find(l => l.modalidade === 1);
@@ -43,6 +43,9 @@ test('metas: % atingido, ritmo esperado, necessário por dia e situação', () =
   assert.equal(rm.projecaoAgenda, 290);
   assert.equal(rm.porDiaNecessario, Math.ceil(370 / 18.5));
   assert.equal(rm.variacaoMesAnterior, 12.5);
+  assert.equal(rm.ocupacao, 45); // 90 / 200
+  assert.equal(rm.ocupacaoMes, 29); // 290 / 1000
+  assert.equal(linhas.find(l => l.modalidade === 2).ocupacao, null);
   assert.equal(linhas.find(l => l.modalidade === 2).situacao, 'atencao'); // esperado 20, fez 18 = 90%
   assert.equal(linhas.find(l => l.modalidade === 3).situacao, 'atingida');
   assert.equal(linhas.find(l => l.modalidade === 4).situacao, 'sem_meta');

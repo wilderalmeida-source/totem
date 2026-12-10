@@ -17,7 +17,7 @@ function load({ session = null, totemAllowed = false } = {}, calls) {
     require: name => name === 'next/server' ? require(name) : {
       auditServer: () => {}, recordAudit: () => {},
       requireTotemOperator: async () => totemAllowed ? null : NextResponse.json({ error: 'Libere o totem com cartão e PIN.' }, { status: 401 }),
-      ADMIN_SESSION_COOKIE: 'session', readAdminSession: async () => session,
+      ADMIN_SESSION_COOKIE: 'session', readAdminSession: async () => session, sessaoValidaNaOrigem: s => s,
       PATIENT_SESSION_COOKIE: 'patient-session', readPatientSession: () => null,
     },
     fetch: async (url, options) => { calls.push({ url: String(url), options }); return new Response('{}', { headers: { 'Content-Type': 'application/json' } }); },

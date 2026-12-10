@@ -1,6 +1,12 @@
 export const ADMIN_SESSION_COOKIE = "totem_admin_session";
 export const ADMIN_SESSION_TTL_SECONDS = 60 * 60 * 8;
 
+// Sessão externa (ver lib/acesso-externo.ts): só as permissões do Comercial; sem COMERCIAL, não vale.
+// Aqui sem import, para este módulo continuar autossuficiente (middleware e testes o carregam isolado).
+const PERMISSOES_EXTERNAS = ["COMERCIAL", "COMERCIAL_GESTAO"];
+export const permissoesExternas = (permissoes: readonly string[]) => permissoes.filter(p => PERMISSOES_EXTERNAS.includes(p));
+export const podeAcessoExterno = (permissoes: readonly string[]) => permissoes.includes("COMERCIAL");
+
 export type SessionPayload = {
   sub: string;
   exp: number;
@@ -8,6 +14,8 @@ export type SessionPayload = {
   permissions: string[];
   source?: 'database' | 'bootstrap';
   version?: string;
+  /** Criada pelo endereço externo: só permissões do Comercial e duração própria. */
+  externo?: boolean;
 };
 
 function encodeBase64Url(value: string | ArrayBuffer) {
@@ -39,13 +47,14 @@ async function sign(value: string, secret: string) {
   return encodeBase64Url(signature);
 }
 
-export async function createAdminSession(username: string, secret: string, mustChangePassword = false, permissions: string[] = ['*'], identity: { source: 'database' | 'bootstrap'; version?: string } = { source: 'database' }) {
+export async function createAdminSession(username: string, secret: string, mustChangePassword = false, permissions: string[] = ['*'], identity: { source: 'database' | 'bootstrap'; version?: string } = { source: 'database' }, opcoes: { externo?: boolean; ttlSeconds?: number } = {}) {
   const payload: SessionPayload = {
     sub: username,
-    exp: Math.floor(Date.now() / 1000) + ADMIN_SESSION_TTL_SECONDS,
+    exp: Math.floor(Date.now() / 1000) + (opcoes.ttlSeconds ?? ADMIN_SESSION_TTL_SECONDS),
     mustChangePassword,
-    permissions,
+    permissions: opcoes.externo ? permissoesExternas(permissions) : permissions,
     ...identity,
+    ...(opcoes.externo ? { externo: true } : {}),
   };
   const encodedPayload = encodeBase64Url(JSON.stringify(payload));
   return `${encodedPayload}.${await sign(encodedPayload, secret)}`;
@@ -79,7 +88,7 @@ export async function readAdminSession(token: string, secret: string): Promise<S
       payload.exp > Math.floor(Date.now() / 1000)
     );
     if (!valid) return null;
-    if (payload.source === 'bootstrap') return payload.sub === process.env.ADMIN_USERNAME ? payload : null;
+    if (payload.source === 'bootstrap') return payload.sub === process.env.ADMIN_USERNAME && !payload.externo ? payload : null;
     if (payload.source !== 'database' || !payload.version) return null;
     const base = process.env.LINK_API_INTERNA;
     const apiToken = process.env.TOKEN_API_INT;
@@ -93,6 +102,11 @@ export async function readAdminSession(token: string, secret: string): Promise<S
     if (!response.ok) return null;
     const current = await response.json();
     if (!Array.isArray(current.permissions) || !current.permissions.every((p: unknown) => typeof p === 'string')) return null;
+    // Sessão externa: perdeu a permissão COMERCIAL, cai na hora; e só carrega as permissões do Comercial.
+    if (payload.externo) {
+      if (!podeAcessoExterno(current.permissions)) return null;
+      return { ...payload, permissions: permissoesExternas(current.permissions), mustChangePassword: current.mustChangePassword === true };
+    }
     return { ...payload, permissions: current.permissions, mustChangePassword: current.mustChangePassword === true };
   } catch {
     return null;

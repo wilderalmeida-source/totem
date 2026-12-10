@@ -16,7 +16,7 @@ function load(file, session, calls) {
     require: name => name === 'next/server' ? require(name) : {
       auditServer: () => {},
       requireTotemOperator: async () => null,
-      ADMIN_SESSION_COOKIE: 'session', readAdminSession: async () => session,
+      ADMIN_SESSION_COOKIE: 'session', readAdminSession: async () => session, sessaoValidaNaOrigem: s => s,
       PATIENT_SESSION_COOKIE: 'patient-session', readPatientSession: () => null,
     },
     fetch: async (url, options) => { calls.push({ url, options }); return new Response('[]', { headers: { 'Content-Type': 'application/json' } }); },

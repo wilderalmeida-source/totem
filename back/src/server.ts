@@ -50,6 +50,7 @@ import { comercialRoutes } from "./routes/comercial";
 import { repasseRoutes } from "./routes/repasse";
 import { comercialGestaoRoutes } from "./routes/comercial-gestao";
 import { limparLogsAntigos } from "./lib/privacidade";
+import { rodarLembretes } from "./lib/comercial-push";
 
 import { atendimentosTotemRoute } from './routes/atendimentos-totem';
 
@@ -147,6 +148,17 @@ async function bootstrap() {
     .catch(err => fastify.log.warn({ err }, 'Não foi possível apagar os logs antigos'))
   setTimeout(limpar, 60_000).unref()
   setInterval(limpar, 6 * 3_600_000).unref()
+
+  // Lembretes das visitas do Comercial no celular (so com o Firebase configurado): verifica a cada minuto.
+  let lembrando = false
+  setInterval(() => {
+    if (lembrando) return
+    lembrando = true
+    rodarLembretes()
+      .then(total => { if (total) fastify.log.info({ total }, 'Lembretes de visitas enviados') })
+      .catch(err => fastify.log.warn({ err }, 'Falha nos lembretes de visitas'))
+      .finally(() => { lembrando = false })
+  }, 60_000).unref()
 
   fastify.listen({ port: 5000, host: '0.0.0.0' }, (err, address) => {
     if (err) {

@@ -5,7 +5,7 @@ import { PrismaLog } from '../../config/prismalog'
 //   comercial_visitas - agenda de visitas do comercial aos médicos solicitantes.
 
 let prontas = false
-async function garantirTabelas() {
+export async function garantirTabelas() {
   if (prontas) return
   await PrismaLog.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS comercial_metas (
     mes CHAR(7) NOT NULL, cd_modalidade INT NOT NULL, meta INT NOT NULL,

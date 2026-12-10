@@ -6,6 +6,7 @@ import AdminRouteFrame from "@/components/admin/AdminRouteFrame";
 import PatientSessionGuard from '@/components/totem/PatientSessionGuard';
 import OperatorSessionGuard from '@/components/totem/OperatorSessionGuard';
 import ThemeProvider from '@/components/ThemeProvider';
+import AppNativo from '@/components/comercial/AppNativo';
 
 // fontes locais
 const geistSans = localFont({
@@ -41,7 +42,7 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${poppins.variable} antialiased`}
       >
-        <ThemeProvider><OperatorSessionGuard><PatientSessionGuard><AdminRouteFrame>{children}</AdminRouteFrame></PatientSessionGuard></OperatorSessionGuard></ThemeProvider>
+        <ThemeProvider><OperatorSessionGuard><PatientSessionGuard><AdminRouteFrame>{children}</AdminRouteFrame><AppNativo /></PatientSessionGuard></OperatorSessionGuard></ThemeProvider>
       </body>
     </html>
   );

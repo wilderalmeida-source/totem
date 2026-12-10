@@ -1,0 +1,19 @@
+{
+  "name": "comercial-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App Android do Comercial (abre comercial.sistemacri.com.br com notificacoes de visitas)",
+  "scripts": {
+    "sync": "cap sync android",
+    "apk:debug": "cap sync android && cd android && gradlew.bat assembleDebug",
+    "apk:release": "cap sync android && cd android && gradlew.bat assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/push-notifications": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1"
+  }
+}

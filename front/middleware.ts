@@ -4,6 +4,7 @@ import {
   ADMIN_SESSION_COOKIE,
   readAdminSession,
 } from "@/lib/admin-session";
+import { sessaoValidaNaOrigem } from '@/lib/acesso-externo';
 
 const routePermissions: Array<[string, string]> = [
   ['/informativos', 'PAINEIS'],
@@ -41,7 +42,7 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith('/api/backend/')) return NextResponse.next();
   const secret = process.env.SESSION_SECRET;
   const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
-  const session = secret && token ? await readAdminSession(token, secret) : null;
+  const session = sessaoValidaNaOrigem(secret && token ? await readAdminSession(token, secret) : null, request);
   const authenticated = Boolean(session);
 
   if (!authenticated) {

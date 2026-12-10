@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlarmClock, Cpu, AlertTriangle, BadgeCheck, Ban, ChartNoAxesCombined, Check, Copy, FilePen, FileSearch, FileText, Hash, Layers, Loader2,
-  RotateCcw, Save, Search, ShieldAlert, SlidersHorizontal, Stethoscope, X,
+  Handshake, RotateCcw, Save, Search, ShieldAlert, SlidersHorizontal, Stethoscope, X,
 } from "lucide-react";
 
-type Tela = "espera" | "desempenho" | "erros" | "atrasos" | "laudos" | "maquinas";
+type Tela = "espera" | "desempenho" | "erros" | "atrasos" | "laudos" | "maquinas" | "comercial";
 type Config = {
   modalidadesExcluidas: number[]; modalidadesTotem: number[]; medicosExcluidos: number[]; conveniosExcluidos: number[]
   // Só a tela Laudos usa.
@@ -15,8 +15,8 @@ type Config = {
 type Item = { id: number; nome: string };
 type Resposta = {
   telas: Record<Tela, { config: Config; salvo: boolean; padrao: Config }>;
-  escopo: Record<Tela, { totem: boolean; medicos: boolean; convenios: boolean; laudos: boolean }>;
-  opcoes: { modalidades: Item[]; medicos: Item[]; convenios: Item[]; procedimentos: Item[]; medicosExecutores?: Item[] };
+  escopo: Record<Tela, { totem: boolean; medicos: boolean; convenios: boolean; laudos: boolean; modalidades?: boolean; solicitantes?: boolean }>;
+  opcoes: { modalidades: Item[]; medicos: Item[]; convenios: Item[]; procedimentos: Item[]; medicosExecutores?: Item[]; medicosSolicitantes?: Item[] };
 };
 
 const TELAS: Array<{ id: Tela; nome: string; descricao: string; icone: typeof Activity }> = [
@@ -26,6 +26,7 @@ const TELAS: Array<{ id: Tela; nome: string; descricao: string; icone: typeof Ac
   { id: "atrasos", nome: "Atraso dos pacientes", descricao: "Chegada × H. Entrada", icone: AlarmClock },
   { id: "laudos", nome: "Laudos", descricao: "Médicos e laudos", icone: FileText },
   { id: "maquinas", nome: "Máquinas e agenda", descricao: "Salas, atraso e ordem", icone: Cpu },
+  { id: "comercial", nome: "Comercial", descricao: "Médicos solicitantes", icone: Handshake },
 ];
 
 type EstadoModalidade = "analisar" | "totem" | "fora";
@@ -107,7 +108,7 @@ export default function ConfiguracaoAnalisesPage() {
           </div>
         </header>
 
-        <nav className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label="Tela de análise">
+        <nav className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Tela de análise">
           {TELAS.map(({ id, nome, descricao, icone: Icone }) => {
             const ativo = tela === id;
             const pendente = !!(rascunhos[id] && dados && !igual(rascunhos[id]!, dados.telas[id].config));
@@ -134,15 +135,15 @@ export default function ConfiguracaoAnalisesPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
               <span className="text-slate-600">
-                {dados.telas[tela].salvo ? <>Configuração <b>personalizada</b> desta tela.</> : <>Usando o <b>padrão</b> (TOTEM pela fila, MIGRAÇÃO fora{tela === "erros" ? ", convênio CRI fora" : ""}{tela === "atrasos" ? ", Raio-X e e-Laudos fora" : ""}{tela === "laudos" ? ", revisão e retificação pelo nome do procedimento, mínimo de 10 exames" : ""}{tela === "maquinas" ? ", TOTEM fora" : ""}).</>}
+                {dados.telas[tela].salvo ? <>Configuração <b>personalizada</b> desta tela.</> : <>Usando o <b>padrão</b> (TOTEM pela fila, MIGRAÇÃO fora{tela === "erros" ? ", convênio CRI fora" : ""}{tela === "atrasos" ? ", Raio-X e e-Laudos fora" : ""}{tela === "laudos" ? ", revisão e retificação pelo nome do procedimento, mínimo de 10 exames" : ""}{tela === "maquinas" ? ", TOTEM fora" : ""}{tela === "comercial" ? ": todos os solicitantes entram" : ""}).</>}
               </span>
               <div className="flex flex-wrap gap-2">
-                <CopiarDe tela={tela} onCopiar={origem => { setRascunhos(r => ({ ...r, [tela]: {
+                {tela !== "comercial" && <CopiarDe tela={tela} onCopiar={origem => { setRascunhos(r => ({ ...r, [tela]: {
                   ...(rascunhos[origem] ?? dados.telas[origem].config),
                   ...(escopo.totem ? {} : { modalidadesTotem: [] }),
                   // Procedimentos e mínimo são da tela Laudos: a cópia só traz modalidades, médicos e convênios.
                   procedimentosExcluidos: atual.procedimentosExcluidos ?? [], procedimentosRevisao: atual.procedimentosRevisao, procedimentosRetificacao: atual.procedimentosRetificacao, minimoExames: atual.minimoExames,
-                } })); setAviso(`Copiado de ${TELAS.find(t => t.id === origem)?.nome}. Confira e salve.`); }} />
+                } })); setAviso(`Copiado de ${TELAS.find(t => t.id === origem)?.nome}. Confira e salve.`); }} />}
                 {dados.telas[tela].salvo && (
                   <button onClick={() => void enviar({ padrao: true }, "Tela voltou ao padrão.")} disabled={salvando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">
                     <RotateCcw size={15} />Voltar ao padrão
@@ -151,15 +152,23 @@ export default function ConfiguracaoAnalisesPage() {
               </div>
             </div>
 
-            <Secao titulo="Modalidades" icone={Layers}
+            {escopo.modalidades !== false && <Secao titulo="Modalidades" icone={Layers}
               descricao={escopo.totem
                 ? "Analisar: entra nos números. Tipo TOTEM: não é uma modalidade de verdade (paciente sem cadastro), a modalidade vem da fila escolhida no totem. Fora: não entra na análise."
                 : "Analisar: entra nos números. Fora: não entra na análise."}
               resumo={`${atual.modalidadesExcluidas.length} fora${escopo.totem ? ` · ${atual.modalidadesTotem.length} tipo TOTEM` : ""}`}>
               <ListaModalidades itens={dados.opcoes.modalidades} estado={estadoModalidade} onDefinir={definirModalidade} totem={escopo.totem} />
-            </Secao>
+            </Secao>}
 
-            {escopo.medicos && (
+            {escopo.medicos && escopo.solicitantes && (
+              <Secao titulo="Médicos solicitantes" icone={Stethoscope}
+                descricao="Desmarque os médicos que não devem entrar nas análises do Comercial (ex.: médicos da própria clínica, cadastros genéricos como “médico não informado”). Os exames deles saem da tela Médicos solicitantes, inclusive dos totais, e as visitas a eles saem do Efeito das visitas. Lista: médicos solicitantes com exame no último ano."
+                resumo={`${atual.medicosExcluidos.length} fora da análise`}>
+                <ListaMarcacao itens={dados.opcoes.medicosSolicitantes ?? dados.opcoes.medicos} excluidos={atual.medicosExcluidos} onAlternar={alternarLista("medicosExcluidos")} />
+              </Secao>
+            )}
+
+            {escopo.medicos && !escopo.solicitantes && (
               <Secao titulo="Médicos" icone={Stethoscope} descricao={escopo.laudos
                 ? "Desmarque os médicos que não devem entrar nesta análise (ex.: laudo à distância). Lista: médicos executores do atendimento (os mesmos da tela Desempenho) no último ano."
                 : "Desmarque os médicos que não devem entrar nesta análise (ex.: laudo à distância). Lista: médicos com atendimento ou exame no último ano."}

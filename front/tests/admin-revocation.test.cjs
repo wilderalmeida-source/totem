@@ -44,3 +44,13 @@ test('sessao legada sem versao exige novo login; bootstrap e explicito', async (
   assert.ok(await env.readAdminSession(token, 'secret'));
   assert.equal(await env.readAdminSession(token + 'x', 'secret'), null);
 });
+
+test('sessao externa: so permissoes do Comercial e cai quando perde COMERCIAL', async () => {
+  const env = environment();
+  const token = await env.createAdminSession('vendedor', 'segredo', false, ['COMERCIAL', 'LOGS'], { source: 'database', version: 'v1' }, { externo: true, ttlSeconds: 3600 });
+  // O backend de teste devolve so LOGS: sem COMERCIAL, a sessao externa nao vale.
+  assert.equal(await env.readAdminSession(token, 'segredo'), null);
+  const interna = await env.createAdminSession('vendedor', 'segredo', false, ['LOGS'], { source: 'database', version: 'v1' });
+  assert.deepEqual([...(await env.readAdminSession(interna, 'segredo')).permissions], ['LOGS']);
+  assert.deepEqual([...env.permissoesExternas(['*', 'COMERCIAL', 'COMERCIAL_GESTAO', 'LOGS'])], ['COMERCIAL', 'COMERCIAL_GESTAO']);
+});

@@ -1,0 +1,8 @@
+node_modules/
+android/app/google-services.json
+android/app/build/
+android/build/
+android/.gradle/
+*.keystore
+*.jks
+keystore.properties

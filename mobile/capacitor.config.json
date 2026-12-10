@@ -1,0 +1,18 @@
+{
+  "appId": "br.com.sistemacri.comercial",
+  "appName": "Comercial CRI",
+  "webDir": "www",
+  "server": {
+    "url": "https://comercial.sistemacri.com.br/comercial/visitas",
+    "allowNavigation": ["comercial.sistemacri.com.br"],
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

@@ -25,6 +25,7 @@ test('middleware bloqueia totem e APIs, mas preserva painel publico e limpeza', 
   const middleware = load('middleware.ts', {
     '@/lib/totem-access': { checkTotemAccess: async () => ({ allowed }) },
     '@/lib/admin-session': { readAdminSession: async () => null },
+    '@/lib/acesso-externo': { sessaoValidaNaOrigem: s => s },
   });
   for (const route of ['/', '/totem', '/date', '/preferencial', '/modalidades']) {
     assert.equal(new URL((await middleware.middleware(request(route))).headers.get('location')).pathname, '/login-totem');
@@ -62,6 +63,7 @@ test('cartao exige permissao administrativa, contem QR e nome escapado, nunca PI
   let session = null;
   const api = load('app/api/admin/totem-access/[...path]/route.ts', {
     '@/lib/admin-session': { ADMIN_SESSION_COOKIE: 'admin', readAdminSession: async () => session },
+    '@/lib/acesso-externo': { sessaoValidaNaOrigem: s => s },
     '@/lib/patient-session-http': { patientBackend: async () => Response.json({}), sameOrigin: () => true },
     '@/lib/totem-access': { totemBackend: async () => Response.json([{ id: 1, username: 'colaborador', displayName: 'Nome <Teste>', cardId: '123e4567-e89b-42d3-a456-426614174000' }]) },
   });

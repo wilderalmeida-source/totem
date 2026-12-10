@@ -33,6 +33,17 @@ export default function AgendaVisitas() {
   const [form, setForm] = useState<Partial<Visita> | null>(null);
 
   useEffect(() => { fetch("/api/backend/clinux/comercial/equipe", { cache: "no-store" }).then(r => r.json()).then(j => setEquipe(j.equipe ?? [])).catch(() => undefined); }, []);
+  // Aberto por uma notificacao do app (?visita=ID): vai para a semana da visita e abre o registro dela.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("visita");
+    if (!id || !/^\d+$/.test(id)) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    fetch(`/api/backend/clinux/comercial/visitas/${id}`, { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then((v: Visita | null) => {
+      if (!v) return;
+      setBase(new Date(v.inicio));
+      setForm(v.status === "agendada" && Date.parse(v.inicio) + v.duracaoMin * 60_000 < Date.now() ? { ...v, status: "realizada" } : v);
+    }).catch(() => undefined);
+  }, []);
   useEffect(() => {
     let vivo = true;
     setCarregando(true);

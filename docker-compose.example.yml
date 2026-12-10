@@ -80,6 +80,33 @@ services:
       - ./public/videos:/app/public/videos
       - audit_frontend:/app/data/audit-outbox
 
+  # --- ACESSO EXTERNO DO COMERCIAL (app e navegador fora da clinica) ---
+  # O Cloudflare Tunnel entrega comercial.sistemacri.com.br ao portao, que so deixa passar o login
+  # e as telas do Comercial. Nenhuma porta e aberta no roteador. O token do tunel fica em .env.tunnel
+  # (uma linha: TUNNEL_TOKEN=...). No painel do Cloudflare, o Public Hostname aponta para http://comercial-gateway:8080
+  comercial-gateway:
+    image: nginx:1.27-alpine
+    container_name: totem-comercial-gateway
+    restart: always
+    volumes:
+      - ./comercial-gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+    networks:
+      - totem-net
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: totem-cloudflared
+    restart: always
+    command: tunnel --no-autoupdate run
+    env_file:
+      - path: .env.tunnel
+        required: false
+    depends_on:
+      - comercial-gateway
+    networks:
+      - totem-net
+
 volumes:
   license_backend:
   audit_backend:

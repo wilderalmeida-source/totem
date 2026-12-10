@@ -8,6 +8,8 @@ export type RespostaMetas = {
   porDia: Array<{ dia: string; modalidade: number | null; realizados: number }>
   mesAnterior: Array<{ modalidade: number | null; total: number; ateDia: number }>
   dias: Array<{ dia: string; util: boolean }>
+  /** Vagas da agenda do Clinux por modalidade (cada horário cadastrado = 1 vaga): no mês e até hoje. */
+  vagas?: Array<{ modalidade: number | null; mes: number; ateHoje: number }>
   nomes: Record<string, string>
   atualizadoEm: string
 };
@@ -37,6 +39,8 @@ export type LinhaMeta = {
   modalidade: number | null; nome: string; meta: number | null; realizados: number; agendados: number; hoje: number
   pct: number | null; esperado: number | null; projecaoRitmo: number; projecaoAgenda: number; faltam: number | null; porDiaNecessario: number | null
   mesAnteriorAteDia: number; mesAnteriorTotal: number; variacaoMesAnterior: number | null; situacao: SituacaoMeta
+  /** Vagas da agenda e ocupação: exames realizados ÷ vagas até hoje; agenda do mês = (realizados + agendados) ÷ vagas do mês. */
+  vagasMes: number; vagasAteHoje: number; ocupacao: number | null; ocupacaoMes: number | null
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -45,11 +49,13 @@ export function montarMetas(d: RespostaMetas, hora: number): { linhas: LinhaMeta
   const du = diasUteis(d.dias, d.hoje, hora);
   const metas = new Map(d.metas.map(m => [String(m.modalidade), m.meta]));
   const ant = new Map(d.mesAnterior.map(m => [String(m.modalidade), m]));
-  const chaves = new Set([...d.modalidades.map(m => String(m.modalidade)), ...metas.keys()]);
+  const vagas = new Map((d.vagas ?? []).map(v => [String(v.modalidade), v]));
+  const chaves = new Set([...d.modalidades.map(m => String(m.modalidade)), ...metas.keys(), ...[...vagas.values()].filter(v => v.mes > 0).map(v => String(v.modalidade))]);
   const linhas = [...chaves].map(k => {
     const x = d.modalidades.find(m => String(m.modalidade) === k) ?? { modalidade: k === "null" ? null : Number(k), realizados: 0, agendados: 0, hoje: 0 };
     const meta = metas.get(k) ?? null;
     const a = ant.get(k);
+    const vg = vagas.get(k);
     const projecaoRitmo = du.decorridos > 0 ? Math.round((x.realizados / du.decorridos) * du.total) : x.realizados;
     const esperado = meta !== null && du.total > 0 ? Math.round((meta * du.decorridos) / du.total) : null;
     const faltam = meta !== null ? Math.max(0, meta - x.realizados) : null;
@@ -66,6 +72,8 @@ export function montarMetas(d: RespostaMetas, hora: number): { linhas: LinhaMeta
       faltam, porDiaNecessario: faltam !== null ? (du.restantes > 0 ? Math.ceil(faltam / du.restantes) : faltam > 0 ? faltam : 0) : null,
       mesAnteriorAteDia: a?.ateDia ?? 0, mesAnteriorTotal: a?.total ?? 0,
       variacaoMesAnterior: a?.ateDia ? r1(((x.realizados - a.ateDia) / a.ateDia) * 100) : null, situacao,
+      vagasMes: vg?.mes ?? 0, vagasAteHoje: vg?.ateHoje ?? 0,
+      ocupacao: vg?.ateHoje ? r1((x.realizados / vg.ateHoje) * 100) : null, ocupacaoMes: vg?.mes ? r1(((x.realizados + x.agendados) / vg.mes) * 100) : null,
     };
   });
   linhas.sort((a, b) => Number(b.meta !== null) - Number(a.meta !== null) || b.realizados - a.realizados);

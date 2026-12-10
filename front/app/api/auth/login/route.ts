@@ -5,7 +5,9 @@ import {
   ADMIN_SESSION_COOKIE,
   ADMIN_SESSION_TTL_SECONDS,
   createAdminSession,
+  podeAcessoExterno,
 } from "@/lib/admin-session";
+import { acessoExterno, ipExterno, sessaoExternaSegundos } from "@/lib/acesso-externo";
 
 // Limite de tentativas por IP e por usuário. O IP vem do X-Forwarded-For, que o cliente pode trocar
 // a cada tentativa; o limite por usuário não depende de cabeçalho e é o que impede a força bruta.
@@ -145,27 +147,45 @@ export async function POST(request: NextRequest) {
     if (backendResponse?.ok) authenticatedUser = await backendResponse.json();
   }
 
+  // Acesso pelo endereço externo: registra IP real de cada tentativa e só deixa entrar quem tem COMERCIAL.
+  const externo = acessoExterno(request);
+  const registrarExterno = (action: string, actor: string, motivo?: string) => {
+    if (externo && apiBase && apiToken) recordAudit({ category: 'ADMIN', actor: actor.slice(0, 100) || 'vazio', action, step: 'acesso_externo', metadata: { ip: ipExterno(request), ...(motivo ? { motivo } : {}) } });
+  };
+
   if (!authenticatedUser && !bootstrapValid) {
     registerFailure(address, now);
     registerFailure(userKey, now);
+    registrarExterno('login_externo_falhou', username.trim(), 'usuario_ou_senha');
+    return NextResponse.json({ error: "Usuário ou senha inválidos." }, { status: 401 });
+  }
+
+  const permissoes = authenticatedUser?.permissions ?? ['*'];
+  if (externo && !podeAcessoExterno(permissoes)) { // administrador inicial (bootstrap) tem "*": também não entra de fora
+    // Mesma resposta da senha errada: quem está de fora não descobre que a senha estava certa.
+    registerFailure(address, now);
+    registerFailure(userKey, now);
+    registrarExterno('login_externo_negado', authenticatedUser?.username ?? username.trim(), 'sem_permissao_comercial');
     return NextResponse.json({ error: "Usuário ou senha inválidos." }, { status: 401 });
   }
 
   attempts.delete(address);
   attempts.delete(userKey);
   if (apiBase && apiToken) {
-    recordAudit({ category: 'ADMIN', actor: authenticatedUser?.username ?? username, action: 'login_realizado', step: 'autenticacao' });
+    if (externo) registrarExterno('login_externo_realizado', authenticatedUser?.username ?? username);
+    else recordAudit({ category: 'ADMIN', actor: authenticatedUser?.username ?? username, action: 'login_realizado', step: 'autenticacao' });
   }
   const mustChangePassword = authenticatedUser?.mustChangePassword === true;
   const response = NextResponse.json({ ok: true, mustChangePassword });
   response.cookies.set({
     name: ADMIN_SESSION_COOKIE,
-    value: await createAdminSession(authenticatedUser?.username ?? username, sessionSecret, mustChangePassword, authenticatedUser?.permissions ?? ['*'], { source: bootstrapValid ? 'bootstrap' : 'database', version: authenticatedUser?.version }),
+    value: await createAdminSession(authenticatedUser?.username ?? username, sessionSecret, mustChangePassword, permissoes, { source: bootstrapValid ? 'bootstrap' : 'database', version: authenticatedUser?.version },
+      externo ? { externo: true, ttlSeconds: sessaoExternaSegundos() } : {}),
     httpOnly: true,
     secure: isSecureRequest(request),
     sameSite: "strict",
     path: "/",
-    maxAge: ADMIN_SESSION_TTL_SECONDS,
+    maxAge: externo ? sessaoExternaSegundos() : ADMIN_SESSION_TTL_SECONDS,
   });
   return response;
 }

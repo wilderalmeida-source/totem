@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
+import { lerConfigAnalise } from '../lib/config-analises'
 
 // Comercial — médicos solicitantes: quem encaminha pacientes, quanto representa na produção e quem está deixando
 // de encaminhar. Solicitante = médico do exame (exames.cd_medico); sem ele, o primeiro de exames_solicitantes.
@@ -16,7 +17,7 @@ const filtros = z.object({
   if (f.inicio > f.fim) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A data inicial deve ser anterior à final.' })
   else if ((Date.parse(f.fim) - Date.parse(f.inicio)) / 86_400_000 > 731) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'O período máximo é de 2 anos.' })
 })
-type Filtros = z.infer<typeof filtros>
+type Filtros = z.infer<typeof filtros> & { excluidos?: number[] }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v))
 const id = (v: unknown) => (v === null || v === undefined ? null : Number(v))
@@ -32,7 +33,10 @@ export const baseSolicitante = Prisma.sql`
     SELECT COALESCE(e.cd_medico, (SELECT MIN(s.cd_medico) FROM exames_solicitantes s WHERE s.cd_exame = e.cd_exame)) AS medico
   ) sol`
 const valor = Prisma.sql`(COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0))`
+// Medicos tirados da analise em "Configurar analiticos > Comercial": seus exames nao entram (nem nos totais).
+// Exames sem solicitante continuam contando.
 const filtroExtra = (f: Filtros) => Prisma.sql`a.ds_status IS DISTINCT FROM 1
+  ${f.excluidos?.length ? Prisma.sql`AND (sol.medico IS NULL OR NOT sol.medico = ANY(${f.excluidos}::int[]))` : Prisma.empty}
   ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
   ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}`
 
@@ -126,7 +130,11 @@ export async function comercialRoutes(fastify: FastifyInstance) {
   fastify.get('/clinux/comercial/solicitantes', async (request, reply) => {
     const p = filtros.safeParse(request.query)
     if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Filtros inválidos.' })
-    try { return await comCache(JSON.stringify({ ...p.data, atualizar: undefined }), Boolean(p.data.atualizar), () => solicitantes(p.data)) }
+    try {
+      const { medicosExcluidos: excluidos } = await lerConfigAnalise('comercial')
+      const f = { ...p.data, excluidos }
+      return await comCache(JSON.stringify({ ...f, atualizar: undefined }), Boolean(p.data.atualizar), () => solicitantes(f))
+    }
     catch (err) {
       request.log.error({ err }, 'comercial solicitantes')
       const msg = err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err)

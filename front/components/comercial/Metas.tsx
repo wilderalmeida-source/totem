@@ -50,6 +50,7 @@ export default function MetasComercial() {
   const r = useMemo(() => (dados ? montarMetas(dados, horaBr()) : null), [dados]);
   const comMeta = r?.linhas.filter(l => l.meta !== null) ?? [];
   const total = comMeta.reduce((s, l) => ({ meta: s.meta + (l.meta ?? 0), realizados: s.realizados + l.realizados, esperado: s.esperado + (l.esperado ?? 0), agenda: s.agenda + l.projecaoAgenda, hoje: s.hoje + l.hoje }), { meta: 0, realizados: 0, esperado: 0, agenda: 0, hoje: 0 });
+  const ocup = (r?.linhas ?? []).filter(l => l.vagasMes > 0).reduce((s, l) => ({ realizados: s.realizados + l.realizados, agenda: s.agenda + l.projecaoAgenda, ateHoje: s.ateHoje + l.vagasAteHoje, mes: s.mes + l.vagasMes }), { realizados: 0, agenda: 0, ateHoje: 0, mes: 0 });
   const linhaSel = r?.linhas.find(l => String(l.modalidade) === sel) ?? null;
   const grafico = useMemo(() => {
     if (!dados || !r) return [];
@@ -95,7 +96,7 @@ export default function MetasComercial() {
               <Kpi titulo="Realizado / meta" valor={total.meta ? `${fmtN(total.realizados)} / ${fmtN(total.meta)}` : fmtN(r.linhas.reduce((s, l) => s + l.realizados, 0))} icone={Target} variacao={null} detalhe={total.meta ? `${fmtP(Math.round((total.realizados / total.meta) * 1000) / 10)} da meta (modalidades com meta)` : "exames realizados no mês"} destaque={COR.primaria} />
               <Kpi titulo="Esperado até agora" valor={fmtN(total.esperado)} icone={Gauge} variacao={null} detalhe={total.esperado ? `${total.realizados >= total.esperado ? "acima" : "abaixo"} do ritmo em ${fmtN(Math.abs(total.realizados - total.esperado))} exames` : "proporcional aos dias úteis"} destaque={total.realizados >= total.esperado ? COR.ok : COR.critico} />
               <Kpi titulo="Hoje" valor={fmtN(total.hoje || r.linhas.reduce((s, l) => s + l.hoje, 0))} icone={CalendarClock} variacao={null} detalhe={`dias úteis: ${r.dias.decorridos.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} de ${r.dias.total} · faltam ${r.dias.restantes.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}`} destaque={COR.secundaria} />
-              <Kpi titulo="Realizado + agendado" valor={fmtN(total.agenda || r.linhas.reduce((s, l) => s + l.projecaoAgenda, 0))} icone={CalendarClock} variacao={null} detalhe="o que já foi feito somado ao que está marcado na agenda até o fim do mês" destaque={COR.atencao} />
+              <Kpi titulo="Ocupação da agenda" valor={fmtP(ocup.ateHoje ? Math.round((ocup.realizados / ocup.ateHoje) * 1000) / 10 : null)} icone={CalendarClock} variacao={null} detalhe={`exames ÷ vagas até hoje · agenda do mês: ${fmtP(ocup.mes ? Math.round((ocup.agenda / ocup.mes) * 1000) / 10 : null)} (realizados + agendados ÷ ${fmtN(ocup.mes)} vagas)`} destaque={COR.atencao} />
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -119,6 +120,7 @@ export default function MetasComercial() {
             <p className="text-xs text-slate-500">
               <b>Realizado</b>: exames de atendimentos não cancelados em que o paciente já passou pela recepção. <b>Esperado</b>: meta × dias úteis decorridos ÷ dias úteis do mês
               (segunda a sexta, sem feriados; exames de sábado contam no realizado). <b>Agendado</b>: exames marcados de hoje até o fim do mês que ainda não foram realizados.
+              <b>Ocupação</b>: exames ÷ vagas da agenda do Clinux (cada horário cadastrado na sala é uma vaga, conforme a validade do horário; feriados usam a agenda do feriado).
             </p>
           </div>
         )}
@@ -152,6 +154,8 @@ function CartaoMeta({ l, ativo, onClick }: { l: LinhaMeta; ativo: boolean; onCli
         </> : <span className="col-span-2">sem meta definida</span>}
         <span>hoje: <b>{fmtN(l.hoje)}</b></span><span>agendados: <b>{fmtN(l.agendados)}</b></span>
         <span>projeção ritmo: <b>{fmtN(l.projecaoRitmo)}</b></span>
+        <span>ocupação da agenda: <b>{fmtP(l.ocupacao)}</b>{l.vagasAteHoje ? <span className="text-slate-400"> ({fmtN(l.realizados)}/{fmtN(l.vagasAteHoje)} vagas)</span> : null}</span>
+        <span>agenda do mês: <b>{fmtP(l.ocupacaoMes)}</b>{l.vagasMes ? <span className="text-slate-400"> de {fmtN(l.vagasMes)} vagas</span> : null}</span>
         <span>mês ant. mesmo dia: <b>{fmtN(l.mesAnteriorAteDia)}</b>{l.variacaoMesAnterior !== null && <b className={l.variacaoMesAnterior >= 0 ? "text-emerald-700" : "text-red-600"}> ({l.variacaoMesAnterior > 0 ? "+" : ""}{fmtP(l.variacaoMesAnterior)})</b>}</span>
       </div>
     </button>

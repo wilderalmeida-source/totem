@@ -3,6 +3,7 @@ import { auditServer } from '@/lib/flow-audit-server';
 import { requireTotemOperator } from '@/lib/require-totem-operator';
 import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_SESSION_COOKIE, readAdminSession } from "@/lib/admin-session";
+import { sessaoValidaNaOrigem } from '@/lib/acesso-externo';
 import { PATIENT_SESSION_COOKIE } from '@/lib/patient-session-config';
 import { readPatientSession } from '@/lib/patient-session-store';
 
@@ -71,7 +72,7 @@ function requiredPermission(pathname: string, method = 'GET') {
 async function getAdminSession(request: NextRequest) {
   const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
   const secret = process.env.SESSION_SECRET;
-  return token && secret ? readAdminSession(token, secret) : null;
+  return sessaoValidaNaOrigem(token && secret ? await readAdminSession(token, secret) : null, request);
 }
 
 type RouteContext = { params: Promise<{ path: string[] }> };
