@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
+import { realizado } from '../lib/realizado-sql'
 
 // Produtividade e repasse medico. Somente leitura: o repasse e calculado e pago no Clinux.
 //   Medico          = executor do exame (atendimentos.cd_medico), o mesmo das telas de Desempenho e Laudos.
@@ -40,7 +41,7 @@ const conv = Prisma.sql`COALESCE(e.nr_vl_convenio, 0)`
 const part = Prisma.sql`COALESCE(e.nr_vl_particular, 0)`
 
 function onde(f: Filtros, periodo: Prisma.Sql) {
-  return Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1 AND a.cd_medico IS NOT NULL
+  return Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} AND a.cd_medico IS NOT NULL
     ${f.medico ? Prisma.sql`AND a.cd_medico = ${f.medico}` : Prisma.empty}
     ${f.modalidade ? Prisma.sql`AND ${modal} = ${f.modalidade}` : Prisma.empty}
     ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}`
@@ -67,7 +68,7 @@ async function produtividade(f: Filtros) {
       SELECT a.cd_medico AS medico, ${modal} AS modalidade, COUNT(*) AS exames, SUM(${conv}) AS convenio, SUM(${part}) AS particular,
              SUM(COALESCE(e.nr_rp_convenio, 0)) AS rp_convenio, SUM(COALESCE(e.nr_rp_particular, 0)) AS rp_particular
       FROM ${base}
-      WHERE a.dt_data > ${f.fim}::date - 180 AND a.dt_data <= ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1 AND a.cd_medico IS NOT NULL AND ${calculado}
+      WHERE a.dt_data > ${f.fim}::date - 180 AND a.dt_data <= ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} AND a.cd_medico IS NOT NULL AND ${calculado}
       GROUP BY 1, 2`,
     // 12 meses ate o fim: exames e repasse por medico (evolucao).
     prisma.$queryRaw<Array<{ mes: string; medico: number; exames: bigint; producao: number; repasse: number; calculados: bigint }>>`

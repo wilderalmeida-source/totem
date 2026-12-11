@@ -4,12 +4,15 @@ import { prisma } from '../../config/prismaDB'
 import { PrismaLog } from '../../config/prismalog'
 import { baseSolicitante } from './comercial'
 import { lerConfigAnalise } from '../lib/config-analises'
+import { realizado as realizadoSql, realizadoTexto } from '../lib/realizado-sql'
 import {
-  atualizarVisita, criarVisita, excluirVisita, lerMetas, listarVisitas, obterVisita, salvarMetas, ultimoMesComMetas, visitasRealizadas, type DadosVisita,
+  atualizarVisita, criarVisita, excluirVisita, instituicoesVisitadas, lerMetas, listarVisitas, obterVisita, salvarMetas, ultimoMesComMetas, visitasRealizadas, type DadosVisita,
 } from '../lib/comercial-dados'
 import { enviarPara, pushConfigurado, registrarDispositivo, removerDispositivo } from '../lib/comercial-push'
 
-// Comercial - metas de exames por modalidade (tempo real) e agenda de visitas aos medicos solicitantes.
+// Comercial - metas de exames por modalidade (tempo real) e agenda de visitas aos medicos solicitantes e a instituicoes.
+//   Visibilidade: cada usuario ve e altera so as suas visitas; a gestao (permissao * ou COMERCIAL_GESTAO) ve as de todos.
+//   Visita a instituicao: controle da agenda; nao entra no efeito das visitas (nao ha medico para comparar exames).
 //   Realizado = exame de atendimento nao cancelado em que o paciente ja passou pela recepcao (ficha, entrada ou saida).
 //   Agendado  = exame do mes ainda nao realizado, de hoje em diante (marcado na agenda do Clinux).
 //   Dias uteis = segunda a sexta, sem feriados da tabela feriados (sabado conta no realizado, nao no ritmo).
@@ -18,7 +21,7 @@ import { enviarPara, pushConfigurado, registrarDispositivo, removerDispositivo }
 
 const mesRe = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
 const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-const realizado = `(a.dt_hora_ficha IS NOT NULL OR a.dt_hora_entrada IS NOT NULL OR a.dt_hora_saida IS NOT NULL)`
+const realizado = realizadoTexto()
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v))
 const id = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 const hojeBr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
@@ -113,7 +116,9 @@ async function painelMetas(mes: string) {
 // ---------------- Visitas ----------------
 
 const corpoVisita = z.object({
-  cdMedico: z.number().int().positive(),
+  tipo: z.enum(['medico', 'instituicao']).default('medico'),
+  cdMedico: z.number().int().positive().nullable().optional(),
+  instituicao: z.string().trim().max(200).nullable().optional(),
   responsavel: z.string().regex(/^[a-zA-Z0-9_.@-]{1,100}$/).optional(),
   inicio: z.string().datetime({ offset: true }),
   duracaoMin: z.number().int().min(5).max(600).default(30),
@@ -121,6 +126,22 @@ const corpoVisita = z.object({
   objetivo: z.string().trim().max(1000).nullable().optional(),
   status: z.enum(['agendada', 'realizada', 'cancelada', 'nao_realizada']).default('agendada'),
   resultado: z.string().trim().max(2000).nullable().optional(),
+}).superRefine((v, ctx) => {
+  if (v.tipo === 'medico' && !v.cdMedico) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Escolha o médico.' })
+  if (v.tipo === 'instituicao' && !v.instituicao) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Informe a instituição.' })
+})
+type CorpoVisita = z.infer<typeof corpoVisita>
+
+/** Nome de quem foi visitado: o medico do Clinux ou a instituicao digitada. Null = medico nao encontrado. */
+async function alvoVisita(c: CorpoVisita, atual?: { tipo: string; cdMedico: number | null; medicoNome: string }) {
+  if (c.tipo === 'instituicao') return { cdMedico: null, nome: c.instituicao!.replace(/\s+/g, ' ') }
+  const cd = c.cdMedico!
+  const nome = atual?.tipo === 'medico' && atual.cdMedico === cd ? atual.medicoNome : await nomeMedico(cd)
+  return nome ? { cdMedico: cd, nome } : null
+}
+const dadosVisita = (c: CorpoVisita, alvo: { cdMedico: number | null; nome: string }, responsavel: string): DadosVisita => ({
+  tipo: c.tipo, cdMedico: alvo.cdMedico, medicoNome: alvo.nome, responsavel, inicio: c.inicio, duracaoMin: c.duracaoMin, status: c.status,
+  local: c.local ?? null, objetivo: c.objetivo ?? null, resultado: c.resultado ?? null,
 })
 
 async function nomeMedico(cd: number) {
@@ -135,7 +156,7 @@ async function serieSolicitantes(medicos: number[], de: string, ate: string) {
     SELECT to_char(a.dt_data, 'YYYY-MM-DD') AS dia, sol.medico, COUNT(*) AS exames,
            SUM(COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0)) AS valor
     FROM ${baseSolicitante}
-    WHERE a.dt_data BETWEEN ${de}::date AND ${ate}::date AND a.ds_status IS DISTINCT FROM 1 AND sol.medico = ANY(${medicos}::int[])
+    WHERE a.dt_data BETWEEN ${de}::date AND ${ate}::date AND a.ds_status IS DISTINCT FROM 1 AND ${realizadoSql()} AND sol.medico = ANY(${medicos}::int[])
     GROUP BY 1, 2`
   return rows.map(r => ({ dia: r.dia, medico: Number(r.medico), exames: num(r.exames), valor: num(r.valor) }))
 }
@@ -162,7 +183,9 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
   fastify.get('/clinux/comercial/visitas', async (request, reply) => {
     const q = z.object({ de: dataIso, ate: dataIso, responsavel: z.string().optional(), medico: z.coerce.number().int().positive().optional() }).safeParse(request.query)
     if (!q.success) return reply.code(400).send({ error: 'Filtros inválidos.' })
-    return { visitas: await listarVisitas(q.data), eu: ator(request.headers), gestor: gestor(request.headers) }
+    const eu = ator(request.headers), g = gestor(request.headers)
+    // Fora da gestao, so as proprias visitas (o filtro de responsavel enviado e ignorado).
+    return { visitas: await listarVisitas({ ...q.data, responsavel: g ? q.data.responsavel : eu }), eu, gestor: g }
   })
 
   fastify.post('/clinux/comercial/visitas', async (request, reply) => {
@@ -170,10 +193,9 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     if (!c.success) return reply.code(400).send({ error: c.error.issues[0]?.message ?? 'Dados inválidos.' })
     const eu = ator(request.headers)
     const responsavel = gestor(request.headers) && c.data.responsavel ? c.data.responsavel : eu
-    const nome = await nomeMedico(c.data.cdMedico)
-    if (!nome) return reply.code(400).send({ error: 'Médico não encontrado no Clinux.' })
-    const dados: DadosVisita = { ...c.data, responsavel, medicoNome: nome, local: c.data.local ?? null, objetivo: c.data.objetivo ?? null, resultado: c.data.resultado ?? null }
-    const visita = await criarVisita(dados, eu)
+    const alvo = await alvoVisita(c.data)
+    if (!alvo) return reply.code(400).send({ error: 'Médico não encontrado no Clinux.' })
+    const visita = await criarVisita(dadosVisita(c.data, alvo, responsavel), eu)
     // Visita marcada pela gestao para outra pessoa: avisa no celular de quem vai fazer.
     if (responsavel !== eu && visita.status === 'agendada') {
       const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(visita.inicio))
@@ -187,7 +209,8 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     const vid = z.coerce.number().int().positive().safeParse((request.params as { id: string }).id)
     if (!vid.success) return reply.code(400).send({ error: 'Visita inválida.' })
     const v = await obterVisita(vid.data)
-    return v ?? reply.code(404).send({ error: 'Visita não encontrada.' })
+    if (!v || (!gestor(request.headers) && v.responsavel !== ator(request.headers))) return reply.code(404).send({ error: 'Visita não encontrada.' })
+    return v
   })
 
   fastify.put('/clinux/comercial/visitas/:id', async (request, reply) => {
@@ -198,10 +221,10 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     if (!atual) return reply.code(404).send({ error: 'Visita não encontrada.' })
     const eu = ator(request.headers), g = gestor(request.headers)
     if (!g && atual.responsavel !== eu) return reply.code(403).send({ error: 'Você só pode alterar as suas visitas.' })
-    const nome = c.data.cdMedico === atual.cdMedico ? atual.medicoNome : await nomeMedico(c.data.cdMedico)
-    if (!nome) return reply.code(400).send({ error: 'Médico não encontrado no Clinux.' })
+    const alvo = await alvoVisita(c.data, atual)
+    if (!alvo) return reply.code(400).send({ error: 'Médico não encontrado no Clinux.' })
     const responsavel = g && c.data.responsavel ? c.data.responsavel : atual.responsavel
-    return atualizarVisita(vid.data, { ...c.data, responsavel, medicoNome: nome, local: c.data.local ?? null, objetivo: c.data.objetivo ?? null, resultado: c.data.resultado ?? null }, eu)
+    return atualizarVisita(vid.data, dadosVisita(c.data, alvo, responsavel), eu)
   })
 
   fastify.delete('/clinux/comercial/visitas/:id', async (request, reply) => {
@@ -255,6 +278,12 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     return { medicos: rows.map(r => ({ id: Number(r.id), nome: r.nome ?? `Médico ${r.id}`, crm: r.crm, especialidade: r.especialidade, cidade: r.cidade })) }
   })
 
+  fastify.get('/clinux/comercial/instituicoes', async (request, reply) => {
+    const q = z.object({ q: z.string().trim().max(60).default('') }).safeParse(request.query)
+    if (!q.success) return reply.code(400).send({ error: 'Busca inválida.' })
+    return { instituicoes: await instituicoesVisitadas(q.data.q) }
+  })
+
   // Efeito das visitas realizadas: serie diaria de encaminhamentos dos medicos visitados (90 dias antes ate hoje).
   fastify.get('/clinux/comercial/visitas/efeito', async (request, reply) => {
     const q = z.object({ desde: dataIso.optional(), atualizar: z.string().optional() }).safeParse(request.query)
@@ -264,10 +293,12 @@ export async function comercialGestaoRoutes(fastify: FastifyInstance) {
     try {
       // Medicos tirados da analise em "Configurar analiticos > Comercial" tambem saem do efeito das visitas.
       const fora = new Set((await lerConfigAnalise('comercial')).medicosExcluidos)
-      return await comCache(`e|${desde}|${[...fora].join(',')}`, Boolean(q.data.atualizar), 10 * 60_000, async () => {
-        const visitas = (await visitasRealizadas(desde)).filter(v => !fora.has(v.cdMedico))
+      // Fora da gestao, so o efeito das proprias visitas.
+      const so = gestor(request.headers) ? null : ator(request.headers)
+      return await comCache(`e|${desde}|${so ?? '*'}|${[...fora].join(',')}`, Boolean(q.data.atualizar), 10 * 60_000, async () => {
+        const visitas = (await visitasRealizadas(desde)).filter(v => v.cdMedico !== null && !fora.has(v.cdMedico) && (so === null || v.responsavel === so))
         const inicioSerie = visitas.length ? new Date(Date.parse(visitas[0].inicio) - 91 * 86_400_000).toISOString().slice(0, 10) : hoje
-        const serie = await serieSolicitantes([...new Set(visitas.map(v => v.cdMedico))], inicioSerie, hoje)
+        const serie = await serieSolicitantes([...new Set(visitas.map(v => v.cdMedico as number))], inicioSerie, hoje)
         return { hoje, visitas, serie, atualizadoEm: new Date().toISOString() }
       })
     } catch (err) { request.log.error({ err }, 'comercial efeito'); return reply.code(500).send({ error: `Erro ao calcular o efeito das visitas: ${erro(err)}` }) }

@@ -17,6 +17,7 @@ const ALLOWED_PREFIXES = [
   "/clinux/procedimentos", "/clinux/recepcoes-modalidades",
   "/clinux/salas", "/clinux/senhas", "/clinux/voice", "/clinux/admin", "/clinux/audit",
   "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse",
+  "/clinux/ajuda",
 ] as const;
 
 function pathAllowed(pathname: string) {
@@ -38,6 +39,8 @@ function requiresAdmin(pathname: string, method: string) {
   if (pathname.startsWith("/clinux/dashboard")) return true;
   if (pathname.startsWith("/clinux/nps")) return true;
   if (pathname.startsWith("/clinux/diretoria") || pathname.startsWith("/clinux/financeiro") || pathname.startsWith("/clinux/dre") || pathname.startsWith("/clinux/faturamento") || pathname.startsWith("/clinux/comercial") || pathname.startsWith("/clinux/repasse")) return true;
+  // Ajudante: qualquer usuario logado no painel (so textos de ajuda, sem dados do Clinux).
+  if (pathname.startsWith("/clinux/ajuda")) return true;
   if (pathname.startsWith("/clinux/audit") && method === "GET") return true;
   return false;
 }

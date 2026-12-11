@@ -37,6 +37,11 @@ RUN rm -rf node_modules && \
     npm install --omit=dev && \
     LOGS_DATABASE_URL="postgresql://fake:fake@localhost:5432/fake" npx prisma generate --config=prisma.logs.config.ts && \
     DATABASE_URL="postgresql://fake:fake@localhost:5432/fake" npx prisma generate --config=prisma.config.ts
+
+# Modelo do Ajudante (busca por significado, ~135 MB) já dentro da imagem: o servidor não precisa de internet.
+# Se o download falhar, a imagem sai assim mesmo e o Ajudante funciona só com a busca por palavras.
+COPY scripts ./scripts
+RUN node scripts/baixar-modelo-ajuda.cjs /app/models || (mkdir -p /app/models && echo "AVISO: modelo do Ajudante nao baixado; busca so por palavras")
 # ---------------------------------------------------------
 # ETAPA 2: Imagem Final de Produção (Ultra-Leve)
 # ---------------------------------------------------------
@@ -56,6 +61,7 @@ COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/prisma.logs.config.ts ./prisma.logs.config.ts
 COPY --from=builder /app/config ./config
 COPY --from=builder /app/middleware ./middleware
+COPY --from=builder /app/models ./models
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Pastas gravadas pelo backend (áudios, fila de auditoria, licença, exportação de RTF).

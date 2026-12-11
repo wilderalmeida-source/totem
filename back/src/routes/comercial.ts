@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { lerConfigAnalise } from '../lib/config-analises'
+import { realizado } from '../lib/realizado-sql'
 
 // Comercial — médicos solicitantes: quem encaminha pacientes, quanto representa na produção e quem está deixando
 // de encaminhar. Solicitante = médico do exame (exames.cd_medico); sem ele, o primeiro de exames_solicitantes.
@@ -35,7 +36,7 @@ export const baseSolicitante = Prisma.sql`
 const valor = Prisma.sql`(COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0))`
 // Medicos tirados da analise em "Configurar analiticos > Comercial": seus exames nao entram (nem nos totais).
 // Exames sem solicitante continuam contando.
-const filtroExtra = (f: Filtros) => Prisma.sql`a.ds_status IS DISTINCT FROM 1
+const filtroExtra = (f: Filtros) => Prisma.sql`a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
   ${f.excluidos?.length ? Prisma.sql`AND (sol.medico IS NULL OR NOT sol.medico = ANY(${f.excluidos}::int[]))` : Prisma.empty}
   ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
   ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}`

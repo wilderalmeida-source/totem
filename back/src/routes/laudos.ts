@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { lerConfigAnalise, type ConfigAnalise } from '../lib/config-analises'
+import { realizado } from '../lib/realizado-sql'
 
 // Dashboard de Laudos (Analíticos).
 //   Data do laudo     = a PRIMEIRA publicação (log_clinux, campo D. Publicado), ou a menor entre D. Publicado,
@@ -97,7 +98,7 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
           OR COALESCE(e.dt_laudo, e.dt_assinado, e.dt_publicado) IS NULL
         )
         AND a.cd_medico IS NOT NULL
-        AND a.ds_status IS DISTINCT FROM 1
+        AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
         AND COALESCE(pr.cd_modalidade, sl.cd_modalidade, 0) <> ALL(${cfg.modalidadesExcluidas}::int[])
         AND COALESCE(pl.cd_fornecedor, 0) <> ALL(${cfg.conveniosExcluidos}::int[])
         AND COALESCE(e.cd_procedimento, 0) <> ALL(${cfg.procedimentosExcluidos}::int[])

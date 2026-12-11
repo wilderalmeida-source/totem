@@ -95,8 +95,10 @@ export function acumulado(d: RespostaMetas, modalidades: Set<string> | null, met
 
 export type StatusVisita = "agendada" | "realizada" | "cancelada" | "nao_realizada";
 export const ROTULO_VISITA: Record<StatusVisita, string> = { agendada: "Agendada", realizada: "Realizada", cancelada: "Cancelada", nao_realizada: "Não realizada" };
+export type TipoVisita = "medico" | "instituicao";
+/** medicoNome = nome de quem foi visitado: o médico ou a instituição (cdMedico nulo). */
 export type Visita = {
-  id: number; cdMedico: number; medicoNome: string; responsavel: string; inicio: string; duracaoMin: number
+  id: number; tipo: TipoVisita; cdMedico: number | null; medicoNome: string; responsavel: string; inicio: string; duracaoMin: number
   local: string | null; objetivo: string | null; status: StatusVisita; resultado: string | null; realizadaEm: string | null
   criadoEm: string; criadoPor: string; atualizadoEm: string; atualizadoPor: string
 };
@@ -151,7 +153,7 @@ export function porResponsavel(res: ResultadoVisita[]) {
   for (const r of res) {
     const k = r.visita.responsavel;
     const g = m.get(k) ?? { responsavel: k, visitas: 0, avaliadas: 0, aumentou: 0, caiu: 0, ganhoMensal: 0, ganhoValorMensal: 0, medicos: new Set<number>() };
-    g.visitas++; g.medicos.add(r.visita.cdMedico);
+    g.visitas++; if (r.visita.cdMedico !== null) g.medicos.add(r.visita.cdMedico);
     if (r.efeito !== "aguardando") {
       g.avaliadas++; g.ganhoMensal += r.ganhoMensal; g.ganhoValorMensal += r.valorMesDepois - r.valorMesAntes;
       if (r.efeito === "aumentou") g.aumentou++;

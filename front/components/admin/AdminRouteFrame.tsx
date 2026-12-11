@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { ADMIN_AREAS, ADMIN_SECTIONS, CATEGORIAS_ANALITICOS, ORDEM_CATEGORIAS, areaOfPath, categoriaOfPath, sectionsOfArea, type AdminSection, type AreaComPagina } from "@/lib/admin-sections";
 import { ReactNode, useEffect, useState } from "react";
 import BotaoPdfDashboard from "@/components/admin/BotaoPdfDashboard";
+import Ajudante from "@/components/admin/Ajudante";
 
 const adminPaths = new Set(ADMIN_SECTIONS.map((section) => section.href));
 const AREAS = Object.keys(ADMIN_AREAS) as AreaComPagina[];
@@ -40,6 +41,10 @@ export default function AdminRouteFrame({ children }: { children: ReactNode }) {
     return !v;
   });
   const areaDaPagina = areaOfPath(pathname);
+  // Analíticos em cascata: só a categoria aberta mostra os dashboards (a da página atual abre sozinha).
+  const categoriaDaPagina = categoriaOfPath(pathname);
+  const [categoriaAberta, setCategoriaAberta] = useState<string | null>(categoriaDaPagina);
+  useEffect(() => { if (categoriaDaPagina) setCategoriaAberta(categoriaDaPagina); }, [categoriaDaPagina]);
 
   useEffect(() => {
     if (!adminPaths.has(pathname)) return
@@ -58,6 +63,7 @@ export default function AdminRouteFrame({ children }: { children: ReactNode }) {
 
   if (!adminPaths.has(pathname)) return children;
 
+  const temPdf = ADMIN_SECTIONS.some(s => s.href === pathname && s.area === "analiticos") && pathname !== "/configuracao-analises";
   const disponiveis = AREAS.filter((id) => sectionsOfArea(permissions, id).length > 0);
   const area: AreaComPagina = areaDaPagina ?? (areaSalva && disponiveis.includes(areaSalva) ? areaSalva : disponiveis[0] ?? "totem");
   const infoArea = ADMIN_AREAS[area];
@@ -130,12 +136,21 @@ export default function AdminRouteFrame({ children }: { children: ReactNode }) {
                 const itens = itensArea.filter((s) => s.categoria === id);
                 if (!itens.length) return null;
                 const cat = CATEGORIAS_ANALITICOS[id];
+                const aberta = categoriaAberta === id;
                 return (
-                  <div key={id} className="mt-4">
-                    <Link href={cat.href} onClick={fechar} className={`mb-1 flex items-center gap-2 px-3 text-xs font-bold uppercase tracking-[0.14em] transition hover:text-blue-700 ${categoriaAtual === id ? "text-blue-700" : "text-slate-400"}`}>
-                      <cat.icon size={13} />{cat.label}
-                    </Link>
-                    <nav className="space-y-1">{itens.map((section) => <ItemMenu key={section.href} section={section} active={pathname === section.href} onClick={fechar} />)}</nav>
+                  <div key={id} className="mt-1 first-of-type:mt-3">
+                    <button type="button" onClick={() => setCategoriaAberta(aberta ? null : id)} aria-expanded={aberta}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${categoriaAtual === id ? "text-blue-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}>
+                      <cat.icon size={18} className="shrink-0" />
+                      <span className="flex-1 text-left">{cat.label}</span>
+                      <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500">{itens.length}</span>
+                      <ChevronDown size={16} className={`shrink-0 transition-transform ${aberta ? "rotate-180" : ""}`} />
+                    </button>
+                    {aberta && (
+                      <nav className="mb-2 ml-5 mt-1 space-y-1 border-l border-slate-200 pl-2">
+                        {itens.map((section) => <ItemMenu key={section.href} section={section} active={pathname === section.href} onClick={fechar} />)}
+                      </nav>
+                    )}
                   </div>
                 );
               })}
@@ -155,7 +170,8 @@ export default function AdminRouteFrame({ children }: { children: ReactNode }) {
           )}
         </aside>
         <div className="admin-page-content min-w-0 flex-1">{children}</div>
-        {ADMIN_SECTIONS.some(s => s.href === pathname && s.area === "analiticos") && pathname !== "/configuracao-analises" && <BotaoPdfDashboard />}
+        {temPdf && <BotaoPdfDashboard />}
+        <Ajudante pathname={pathname} permissions={permissions} acimaDoPdf={temPdf} />
       </div>
     </div>
   );

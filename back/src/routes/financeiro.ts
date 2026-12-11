@@ -11,8 +11,8 @@ import { competencia, parcelas, semAjuste } from '../lib/financeiro-sql'
 //   Saldos: o saldo cadastrado do banco (bancos.nr_saldo) é a soma de todos os movimentos (parcelas realizadas com
 //   banco + transferências). Saldo final do período = saldo atual - movimentos depois do fim; saldo inicial =
 //   saldo final - movimentos do período.
-//   Competência do título: mês/ano do título; sem eles, a competência escrita no histórico ("COMPETENCIA JUNHO 2026",
-//   "COMPETENCIA 02/2026"); sem ela, o mês de emissão.
+//   Competência do título: regra de lib/financeiro-sql (mês/ano do título; sem eles, a competência escrita no histórico,
+//   "COMPETENCIA 02/2026", "COMP 02/2026", "COMPETENCIA JUNHO 2026"; sem ela, o mês de emissão).
 //   Recebimento a menor por taxa de cartão (lancamentos_formas.nr_taxa) não conta como recebimento parcial.
 
 const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)

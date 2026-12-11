@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, ArrowDownRight, CalendarRange, Download, Handshake, Mail, Phone, PieChart, RefreshCw, Search, Sparkles, Stethoscope, TrendingDown, TrendingUp, UserX, Users, X,
+  AlertTriangle, ArrowDownRight, CalendarCheck, CalendarRange, Download, Handshake, Mail, Phone, PieChart, RefreshCw, Search, Sparkles, Stethoscope, TrendingDown, TrendingUp, UserX, Users, X,
 } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COR, CaixaTooltip, Kpi, Painel, Vazio, eixo } from "@/components/dashboard/wait-charts";
@@ -11,6 +11,7 @@ import { AvisoCarregando } from "@/components/dashboard/carregando";
 import { RankingBarras } from "@/components/dashboard/diretoria-charts";
 import { formatarReais } from "@/lib/diretoria";
 import { ROTULO_SITUACAO, concentracao, curvaAbc, montarMedicos, rotuloMes, type Medico, type RespostaSolicitantes, type Situacao } from "@/lib/comercial";
+import { ROTULO_VISITA, type Visita } from "@/lib/comercial-gestao";
 
 const R = (n: number) => formatarReais(n, true);
 const fmtN = (n: number) => Math.round(n).toLocaleString("pt-BR");
@@ -43,6 +44,12 @@ export default function MedicosSolicitantes() {
   const [ordem, setOrdem] = useState<Ordem>("valor");
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<number | null>(null);
+  // Filtro por medico solicitante (tambem via ?medico=ID, vindo da agenda de visitas): a pagina passa a mostrar so ele.
+  const [foco, setFoco] = useState<number | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("medico");
+    if (id && /^\d+$/.test(id)) setFoco(Number(id));
+  }, []);
 
   useEffect(() => { fetch("/api/backend/clinux/comercial/opcoes", { cache: "no-store" }).then(r => r.json()).then(j => { if (j.convenios) setOpcoes(j); }).catch(() => undefined); }, []);
   useEffect(() => {
@@ -70,6 +77,7 @@ export default function MedicosSolicitantes() {
     return [...l].sort((a, b) => k(b) - k(a));
   }, [medicos, filtroSit, busca, ordem]);
   const medicoSel = medicos.find(m => m.id === sel) ?? null;
+  const medicoFoco = foco === null ? null : medicos.find(m => m.id === foco) ?? null;
 
   function exportar() {
     const cab = ["Médico", "CRM", "Especialidade", "Cidade", "Telefone", "Celular", "E-mail", "Exames no período", "Pacientes", "Exames por paciente", "Participação exames %", "Participação valor %", "Valor", "Média mensal (12m)", "Último mês", "Mês anterior", "Crescimento %", "Último encaminhamento", "Dias sem encaminhar", "Situação", "Perda mensal estimada"];
@@ -108,11 +116,16 @@ export default function MedicosSolicitantes() {
           </label>
           <select value={convenio ?? ""} onChange={e => setConvenio(e.target.value ? Number(e.target.value) : null)} className="h-9 max-w-[220px] rounded-lg border border-slate-200 px-2 text-sm font-semibold"><option value="">Convênio: todos</option>{opcoes?.convenios.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}</select>
           <select value={modalidade ?? ""} onChange={e => setModalidade(e.target.value ? Number(e.target.value) : null)} className="h-9 max-w-[220px] rounded-lg border border-slate-200 px-2 text-sm font-semibold"><option value="">Modalidade: todas</option>{opcoes?.modalidades.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}</select>
+          <FiltroMedico medicos={medicos} valor={foco} nome={medicoFoco?.nome ?? null} onChange={setFoco} />
           <span className="text-xs text-slate-400">Situação e médias usam os meses completos até o fim do período.</span>
         </section>
         {erro && <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"><AlertTriangle size={18} />{erro}</div>}
 
-        {dados && (
+        {dados && foco !== null && (
+          medicoFoco ? <FocoMedico m={medicoFoco} dados={dados} />
+            : !carregando && <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center text-slate-500">Este médico não tem encaminhamentos nos 24 meses até o fim do período (com os filtros escolhidos).</p>
+        )}
+        {dados && foco === null && (
           <div className="space-y-8">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Kpi titulo="Médicos que encaminharam" valor={fmtN(ativos.length)} icone={Users} variacao={null} detalhe={`${fmtN(dados.totais.exames)} exames · ${fmtN(dados.totais.pacientes)} pacientes`} destaque={COR.primaria} />
@@ -202,19 +215,29 @@ function ListaAlerta({ medicos, onAbrir, tipo }: { medicos: Medico[]; onAbrir: (
 }
 
 function Detalhe({ m, dados, onFechar }: { m: Medico; dados: RespostaSolicitantes; onFechar: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex justify-end bg-slate-900/30" onClick={onFechar}>
+      <aside className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+        <ResumoMedico m={m} dados={dados} acao={<button onClick={onFechar} aria-label="Fechar" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>} />
+      </aside>
+    </div>
+  );
+}
+
+/** Indicadores de um medico: cadastro, numeros do periodo, evolucao, modalidades e convenios. */
+function ResumoMedico({ m, dados, acao }: { m: Medico; dados: RespostaSolicitantes; acao?: React.ReactNode }) {
   const mods = dados.modalidades.filter(x => x.medico === m.id).map(x => ({ chave: String(x.modalidade), nome: x.modalidade === null ? "Sem modalidade" : dados.nomes.modalidades[x.modalidade] ?? `Modalidade ${x.modalidade}`, valor: x.exames, detalhe: R(x.valor) })).sort((a, b) => b.valor - a.valor);
   const convs = dados.convenios.filter(x => x.medico === m.id).map(x => ({ chave: String(x.convenio), nome: x.convenio === null ? "Sem convênio" : dados.nomes.convenios[x.convenio] ?? `Convênio ${x.convenio}`, valor: x.exames, detalhe: R(x.valor) })).sort((a, b) => b.valor - a.valor);
   const serie = m.serie.map(s => ({ ...s, rotulo: rotuloMes(s.mes) }));
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end bg-slate-900/30" onClick={onFechar}>
-      <aside className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+    <>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-extrabold text-slate-900">{m.nome}</h2>
             <p className="text-sm text-slate-500">{[m.crm && `CRM ${m.crm}`, m.especialidade, m.cidade].filter(Boolean).join(" · ") || "Sem dados de cadastro"}</p>
             <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${COR_SIT[m.situacao]}`}>{ROTULO_SITUACAO[m.situacao]}</span>
           </div>
-          <button onClick={onFechar} aria-label="Fechar" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+          {acao}
         </div>
         <div className="mt-4 flex flex-wrap gap-3 text-sm">
           {(m.celular || m.telefone) && <span className="flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5"><Phone size={14} />{[m.celular, m.telefone].filter(Boolean).join(" · ")}</span>}
@@ -246,7 +269,66 @@ function Detalhe({ m, dados, onFechar }: { m: Medico; dados: RespostaSolicitante
           <div><h3 className="mb-2 text-sm font-bold text-slate-700">Modalidades (período)</h3><RankingBarras itens={mods} formatar={fmtN} limite={8} /></div>
           <div><h3 className="mb-2 text-sm font-bold text-slate-700">Convênios (período)</h3><RankingBarras itens={convs} formatar={fmtN} limite={8} cor={COR.secundaria} /></div>
         </div>
-      </aside>
+    </>
+  );
+}
+
+function FiltroMedico({ medicos, valor, nome, onChange }: { medicos: Medico[]; valor: number | null; nome: string | null; onChange: (id: number | null) => void }) {
+  const [texto, setTexto] = useState("");
+  const [aberto, setAberto] = useState(false);
+  const achados = useMemo(() => {
+    const b = texto.trim().toLowerCase();
+    if (b.length < 2) return [];
+    return medicos.filter(m => [m.nome, m.crm, m.especialidade].join(" ").toLowerCase().includes(b)).sort((a, z) => z.valor - a.valor).slice(0, 20);
+  }, [medicos, texto]);
+  if (valor !== null) return (
+    <span className="flex h-9 items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-semibold text-blue-800">
+      <Stethoscope size={14} /><span className="max-w-[240px] truncate">{nome ?? `Médico ${valor}`}</span>
+      <button onClick={() => { onChange(null); window.history.replaceState(null, "", window.location.pathname); }} aria-label="Limpar médico" className="rounded p-0.5 hover:bg-blue-100"><X size={14} /></button>
+    </span>
+  );
+  return (
+    <div className="relative">
+      <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-2 text-sm"><Search size={14} className="text-slate-400" />
+        <input value={texto} onChange={e => { setTexto(e.target.value); setAberto(true); }} onFocus={() => setAberto(true)} onBlur={() => setTimeout(() => setAberto(false), 150)} placeholder="Médico solicitante: todos" className="w-52 bg-transparent font-semibold outline-none placeholder:text-slate-700" />
+      </label>
+      {aberto && achados.length > 0 && (
+        <ul className="absolute z-20 mt-1 max-h-72 w-80 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+          {achados.map(m => (
+            <li key={m.id}><button onMouseDown={e => e.preventDefault()} onClick={() => { onChange(m.id); setTexto(""); setAberto(false); }} className="w-full px-3 py-2 text-left text-sm hover:bg-blue-50">
+              <b className="block truncate">{m.nome}</b><span className="block truncate text-xs text-slate-500">{[m.crm && `CRM ${m.crm}`, m.especialidade, `${fmtN(m.exames)} exames no período`].filter(Boolean).join(" · ")}</span>
+            </button></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Pagina filtrada por um medico: indicadores dele e as visitas do comercial a ele (12 meses). */
+function FocoMedico({ m, dados }: { m: Medico; dados: RespostaSolicitantes }) {
+  const [visitas, setVisitas] = useState<Visita[] | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setVisitas(null);
+    const ate = iso(new Date(Date.now() + 90 * 86_400_000)), de = iso(new Date(Date.now() - 365 * 86_400_000));
+    fetch(`/api/backend/clinux/comercial/visitas?${new URLSearchParams({ de, ate, medico: String(m.id) })}`, { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : { visitas: [] })).then(j => { if (vivo) setVisitas([...(j.visitas ?? [])].reverse()); }).catch(() => { if (vivo) setVisitas([]); });
+    return () => { vivo = false; };
+  }, [m.id]);
+  return (
+    <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><ResumoMedico m={m} dados={dados} /></section>
+      <Painel titulo="Visitas do comercial" subtitulo="Últimos 12 meses e próximas agendadas." icone={CalendarCheck}>
+        {visitas === null ? <p className="py-6 text-center text-sm text-slate-400">Carregando…</p>
+          : visitas.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Nenhuma visita registrada a este médico.</p>
+          : <ul className="divide-y divide-slate-100">{visitas.map(v => (
+            <li key={v.id} className="py-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2"><b className="tabular-nums">{new Date(v.inicio).toLocaleDateString("pt-BR")}</b><span className="text-xs font-semibold text-slate-500">{ROTULO_VISITA[v.status]}</span></div>
+              {v.resultado && <p className="mt-0.5 text-slate-600">{v.resultado}</p>}
+              {!v.resultado && v.objetivo && <p className="mt-0.5 text-slate-500">{v.objetivo}</p>}
+            </li>))}</ul>}
+      </Painel>
     </div>
   );
 }

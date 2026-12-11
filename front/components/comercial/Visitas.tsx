@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Pencil, Plus, RefreshCw, Save, Search, Trash2, UserRound, X, XCircle } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, BarChart3, Building2, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Pencil, Plus, RefreshCw, Save, Search, Stethoscope, Trash2, UserRound, X, XCircle } from "lucide-react";
 import { Alternador } from "@/components/dashboard/laudos-charts";
 import { AvisoCarregando } from "@/components/dashboard/carregando";
-import { ROTULO_VISITA, type StatusVisita, type Visita } from "@/lib/comercial-gestao";
+import { ROTULO_VISITA, type StatusVisita, type TipoVisita, type Visita } from "@/lib/comercial-gestao";
 
 const COR_STATUS: Record<StatusVisita, string> = { agendada: "bg-blue-100 text-blue-800", realizada: "bg-emerald-100 text-emerald-800", cancelada: "bg-slate-200 text-slate-600", nao_realizada: "bg-red-100 text-red-700" };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -25,6 +26,7 @@ export default function AgendaVisitas() {
   const [visao, setVisao] = useState<Visao>("semana");
   const [de, ate] = intervalo(base, visao);
   const [quem, setQuem] = useState<string>("minhas");
+  const [tipo, setTipo] = useState<"todos" | TipoVisita>("todos");
   const [dados, setDados] = useState<{ visitas: Visita[]; eu: string; gestor: boolean } | null>(null);
   const [equipe, setEquipe] = useState<Membro[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -56,7 +58,10 @@ export default function AgendaVisitas() {
   }, [de, ate, forcar]);
 
   const nome = (u: string) => equipe.find(m => m.username === u)?.nome ?? u;
-  const visitas = useMemo(() => (dados?.visitas ?? []).filter(v => quem === "todas" || (quem === "minhas" ? v.responsavel === dados?.eu : v.responsavel === quem)), [dados, quem]);
+  // A API so devolve as visitas dos outros para a gestao; o seletor de pessoa so aparece para ela.
+  const visitas = useMemo(() => (dados?.visitas ?? []).filter(v =>
+    (!dados?.gestor || quem === "todas" || (quem === "minhas" ? v.responsavel === dados.eu : v.responsavel === quem))
+    && (tipo === "todos" || v.tipo === tipo)), [dados, quem, tipo]);
   const porDia = useMemo(() => {
     const m = new Map<string, Visita[]>();
     for (const v of visitas) { const d = diaLocal(v.inicio); m.set(d, [...(m.get(d) ?? []), v]); }
@@ -83,12 +88,12 @@ export default function AgendaVisitas() {
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600">Analíticos · Comercial</p>
               <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Agenda de visitas</h1>
-              <p className="text-sm text-slate-500">Visitas do comercial aos médicos solicitantes.</p>
+              <p className="text-sm text-slate-500">Visitas do comercial aos médicos solicitantes e às instituições.</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button onClick={() => setForcar(n => n + 1)} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
-            <button onClick={() => setForm({ status: "agendada", duracaoMin: 30 })} className="flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"><Plus size={16} />Nova visita</button>
+            <button onClick={() => setForm({ tipo: "medico", status: "agendada", duracaoMin: 30 })} className="flex h-10 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"><Plus size={16} />Nova visita</button>
           </div>
         </header>
 
@@ -100,9 +105,12 @@ export default function AgendaVisitas() {
             <button onClick={() => mover(1)} className="p-2 hover:bg-slate-50"><ChevronRight size={16} /></button>
           </div>
           <button onClick={() => setBase(new Date())} className="h-9 rounded-xl px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">Hoje</button>
-          <select value={quem} onChange={e => setQuem(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 text-sm font-semibold">
+          {dados?.gestor && <select value={quem} onChange={e => setQuem(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 text-sm font-semibold">
             <option value="minhas">Minhas visitas</option><option value="todas">Toda a equipe</option>
-            {equipe.map(m => <option key={m.username} value={m.username}>{m.nome}</option>)}
+            {equipe.filter(m => m.username !== dados.eu).map(m => <option key={m.username} value={m.username}>{m.nome}</option>)}
+          </select>}
+          <select value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)} className="h-9 rounded-lg border border-slate-200 px-2 text-sm font-semibold">
+            <option value="todos">Médicos e instituições</option><option value="medico">Só médicos</option><option value="instituicao">Só instituições</option>
           </select>
           <span className="ml-auto text-xs text-slate-500">{visitas.length} visitas · {visitas.filter(v => v.status === "realizada").length} realizadas</span>
         </section>
@@ -117,7 +125,13 @@ export default function AgendaVisitas() {
               <article key={v.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:flex-row md:items-start">
                 <div className="flex w-20 shrink-0 items-center gap-1 text-sm font-bold text-slate-700"><Clock size={14} />{hora(v.inicio)}</div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><b className="text-slate-900">{v.medicoNome}</b><span className={`rounded-full px-2 py-0.5 text-xs font-bold ${COR_STATUS[v.status]}`}>{ROTULO_VISITA[v.status]}</span></div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {v.tipo === "instituicao" ? <Building2 size={15} className="text-violet-600" /> : <Stethoscope size={15} className="text-blue-600" />}
+                    <b className="text-slate-900">{v.medicoNome}</b>
+                    {v.tipo === "instituicao" && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800">Instituição</span>}
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${COR_STATUS[v.status]}`}>{ROTULO_VISITA[v.status]}</span>
+                    {v.cdMedico !== null && <Link href={`/comercial/solicitantes?medico=${v.cdMedico}`} className="flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"><BarChart3 size={12} />encaminhamentos</Link>}
+                  </div>
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                     <span className="flex items-center gap-1"><UserRound size={12} />{nome(v.responsavel)}</span>
                     {v.local && <span className="flex items-center gap-1"><MapPin size={12} />{v.local}</span>}
@@ -146,13 +160,14 @@ export default function AgendaVisitas() {
 }
 
 const corpo = (v: Partial<Visita>) => ({
-  cdMedico: v.cdMedico, responsavel: v.responsavel, inicio: v.inicio, duracaoMin: v.duracaoMin ?? 30,
+  tipo: v.tipo ?? "medico", cdMedico: v.tipo === "instituicao" ? null : v.cdMedico, instituicao: v.tipo === "instituicao" ? v.medicoNome?.trim() || null : null, responsavel: v.responsavel, inicio: v.inicio, duracaoMin: v.duracaoMin ?? 30,
   local: v.local || null, objetivo: v.objetivo || null, status: v.status ?? "agendada", resultado: v.resultado || null,
 });
 const paraInput = (dt?: string) => { if (!dt) return ""; const d = new Date(dt); return `${iso(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 function FormVisita({ inicial, gestor, eu, equipe, onFechar, onSalvo }: { inicial: Partial<Visita>; gestor: boolean; eu: string; equipe: Membro[]; onFechar: () => void; onSalvo: () => void }) {
-  const [v, setV] = useState<Partial<Visita>>({ responsavel: eu, ...inicial });
+  const [v, setV] = useState<Partial<Visita>>({ responsavel: eu, tipo: "medico", ...inicial });
+  const [sugestoes, setSugestoes] = useState<Array<{ nome: string; visitas: number }>>([]);
   const [quando, setQuando] = useState(paraInput(inicial.inicio));
   const [busca, setBusca] = useState("");
   const [achados, setAchados] = useState<Array<{ id: number; nome: string; crm: string | null; especialidade: string | null; cidade: string | null }>>([]);
@@ -166,8 +181,19 @@ function FormVisita({ inicial, gestor, eu, equipe, onFechar, onSalvo }: { inicia
     return () => clearTimeout(t);
   }, [busca]);
 
+  // Instituicoes ja visitadas: sugere o nome para nao gravar a mesma com grafias diferentes.
+  const nomeInst = v.tipo === "instituicao" ? v.medicoNome ?? "" : null;
+  useEffect(() => {
+    if (nomeInst === null) return;
+    const t = setTimeout(() => {
+      fetch(`/api/backend/clinux/comercial/instituicoes?${new URLSearchParams({ q: nomeInst.trim() })}`, { cache: "no-store" }).then(r => r.json()).then(j => setSugestoes(j.instituicoes ?? [])).catch(() => undefined);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [nomeInst]);
+  const mudarTipo = (t: TipoVisita) => { if (t !== v.tipo) setV({ ...v, tipo: t, cdMedico: undefined, medicoNome: undefined }); };
+
   async function salvar() {
-    if (!v.cdMedico) { setErro("Escolha o médico."); return; }
+    if (v.tipo === "instituicao" ? !v.medicoNome?.trim() : !v.cdMedico) { setErro(v.tipo === "instituicao" ? "Informe a instituição." : "Escolha o médico."); return; }
     if (!quando) { setErro("Informe a data e a hora."); return; }
     if (v.status === "realizada" && !v.resultado?.trim()) { setErro("Descreva o resultado da visita."); return; }
     setSalvando(true); setErro("");
@@ -187,7 +213,18 @@ function FormVisita({ inicial, gestor, eu, equipe, onFechar, onSalvo }: { inicia
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between"><h2 className="text-xl font-extrabold text-slate-900">{v.id ? "Visita" : "Nova visita"}</h2><button onClick={onFechar} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"><X size={20} /></button></div>
         <div className="space-y-3 text-sm">
-          <label className="block"><span className="font-semibold text-slate-700">Médico</span>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+            {([["medico", "Médico", Stethoscope], ["instituicao", "Instituição", Building2]] as const).map(([t, r, I]) => (
+              <button key={t} type="button" onClick={() => mudarTipo(t)} className={`flex h-9 items-center justify-center gap-2 rounded-lg font-semibold ${v.tipo === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}><I size={15} />{r}</button>
+            ))}
+          </div>
+          {v.tipo === "instituicao" ? (
+            <label className="block"><span className="font-semibold text-slate-700">Instituição</span>
+              <input autoFocus={!v.id} list="instituicoes-visitadas" value={v.medicoNome ?? ""} maxLength={200} onChange={e => setV({ ...v, medicoNome: e.target.value })} placeholder="Hospital, clínica, empresa, operadora…" className={`${campo} mt-1`} />
+              <datalist id="instituicoes-visitadas">{sugestoes.map(s => <option key={s.nome} value={s.nome}>{`${s.visitas} visita(s)`}</option>)}</datalist>
+              <span className="mt-1 block text-xs text-slate-400">Visitas a instituições ficam na agenda para controle e não entram no efeito das visitas.</span>
+            </label>
+          ) : <label className="block"><span className="font-semibold text-slate-700">Médico</span>
             {v.cdMedico ? (
               <div className="mt-1 flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2"><b>{v.medicoNome ?? `Médico ${v.cdMedico}`}</b><button onClick={() => setV({ ...v, cdMedico: undefined, medicoNome: undefined })} className="text-xs font-semibold text-blue-700">trocar</button></div>
             ) : (
@@ -199,7 +236,7 @@ function FormVisita({ inicial, gestor, eu, equipe, onFechar, onSalvo }: { inicia
                 ))}</ul>}
               </div>
             )}
-          </label>
+          </label>}
           <div className="grid grid-cols-2 gap-3">
             <label className="block"><span className="font-semibold text-slate-700">Data e hora</span><input type="datetime-local" value={quando} onChange={e => setQuando(e.target.value)} className={`${campo} mt-1`} /></label>
             <label className="block"><span className="font-semibold text-slate-700">Duração (min)</span><input type="number" min={5} max={600} value={v.duracaoMin ?? 30} onChange={e => setV({ ...v, duracaoMin: Number(e.target.value) || 30 })} className={`${campo} mt-1`} /></label>

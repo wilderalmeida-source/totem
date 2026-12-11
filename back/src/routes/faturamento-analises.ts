@@ -4,6 +4,7 @@ import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { valorGlosa } from '../lib/glosa-sql'
 import { comCache, dataIso, erro, exames, filtros, num, onde, type Filtros } from './faturamento'
+import { realizado } from '../lib/realizado-sql'
 
 // Faturamento — rodada 1: cruzamentos por convênio, modalidade e procedimento, faturas (lotes) e glosas/recursos.
 // Lote = fatura de convênio (lancamentos tipo F). O Clinux não guarda status do lote: a situação é derivada das
@@ -194,7 +195,7 @@ async function glosas(f: Filtros) {
   const periodo = f.base === 'envio'
     ? Prisma.sql`${dataGlosa} BETWEEN ${f.inicio}::date AND ${f.fim}::date`
     : Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date`
-  const w = Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1
+  const w = Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
     ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
     ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}
     ${f.procedimento ? Prisma.sql`AND e.cd_procedimento = ${f.procedimento}` : Prisma.empty}`

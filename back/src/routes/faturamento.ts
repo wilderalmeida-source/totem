@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { temGlosa, valorGlosa } from '../lib/glosa-sql'
+import { realizado } from '../lib/realizado-sql'
 
 // Dashboards de Faturamento (somente leitura: nada é corrigido, reenviado ou alterado no Clinux).
 //   Produção     = exames do atendimento (sem cancelados): valor de convênio + particular.
@@ -40,7 +41,7 @@ export function onde(f: Pick<Filtros, 'inicio' | 'fim' | 'base' | 'convenio' | '
   const periodo = f.base === 'envio'
     ? Prisma.sql`f.dt_emissao BETWEEN ${f.inicio}::date AND ${f.fim}::date`
     : Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date`
-  return Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1
+  return Prisma.sql`${periodo} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
     ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
     ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}
     ${f.procedimento ? Prisma.sql`AND e.cd_procedimento = ${f.procedimento}` : Prisma.empty}`
@@ -145,7 +146,7 @@ const filtrosPend = z.object({
 })
 
 async function pendencias(f: z.infer<typeof filtrosPend>) {
-  const w = Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1
+  const w = Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
     AND f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0
     ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
     ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}
@@ -179,7 +180,7 @@ async function pendencias(f: z.infer<typeof filtrosPend>) {
       SELECT to_char(m.fim_mes, 'YYYY-MM') AS mes, COUNT(*) AS exames, SUM(COALESCE(e.nr_vl_convenio, 0)) AS valor
       FROM meses m
       JOIN atendimentos a ON a.dt_data <= m.fim_mes AND a.dt_data > m.fim_mes - 365 AND a.ds_status IS DISTINCT FROM 1
-      JOIN exames e ON e.cd_atendimento = a.cd_atendimento AND COALESCE(e.nr_vl_convenio, 0) > 0
+      JOIN exames e ON e.cd_atendimento = a.cd_atendimento AND COALESCE(e.nr_vl_convenio, 0) > 0 AND ${realizado()}
       LEFT JOIN lancamentos f ON f.cd_lancamento = e.cd_lancamento AND f.ds_tipo = 'F'
       WHERE f.cd_lancamento IS NULL OR f.dt_emissao > m.fim_mes
       GROUP BY 1`,

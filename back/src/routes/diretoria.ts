@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { valorGlosa } from '../lib/glosa-sql'
+import { realizado } from '../lib/realizado-sql'
 
 // Dashboard da Diretoria: indicadores executivos do Financeiro e do Faturamento do Clinux.
 // A rota devolve agregados MENSAIS (de janeiro do ano anterior até o mês de referência); a tela calcula mês,
@@ -92,7 +93,7 @@ async function calcular(mes: string) {
       LEFT JOIN procedimentos pr ON pr.cd_procedimento = e.cd_procedimento
       LEFT JOIN salas sl ON sl.cd_sala = a.cd_sala
       LEFT JOIN planos pl ON pl.cd_plano = e.cd_plano
-      WHERE a.dt_data >= ${desde}::date AND a.dt_data < ${ate}::date AND a.ds_status IS DISTINCT FROM 1
+      WHERE a.dt_data >= ${desde}::date AND a.dt_data < ${ate}::date AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
       GROUP BY GROUPING SETS ((to_char(a.dt_data, 'YYYY-MM')), (to_char(a.dt_data, 'YYYY-MM'), pl.cd_fornecedor), (to_char(a.dt_data, 'YYYY-MM'), COALESCE(pr.cd_modalidade, sl.cd_modalidade)))`,
 
     // Faturamento enviado aos convênios, pela data do faturamento.
@@ -107,7 +108,7 @@ async function calcular(mes: string) {
     prisma.$queryRaw<Array<{ valor: number; exames: bigint }>>`
       SELECT SUM(COALESCE(e.nr_vl_convenio, 0)) AS valor, COUNT(*) AS exames
       FROM exames e JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento
-      WHERE a.dt_data >= current_date - 365 AND a.dt_data <= current_date AND a.ds_status IS DISTINCT FROM 1
+      WHERE a.dt_data >= current_date - 365 AND a.dt_data <= current_date AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
         AND e.dt_faturamento IS NULL AND COALESCE(e.nr_ft_convenio, 0) = 0 AND COALESCE(e.nr_vl_convenio, 0) > 0`,
 
     // Glosas recuperadas (recurso), pela data do recurso.
@@ -158,7 +159,7 @@ async function calcular(mes: string) {
              SUM(CASE WHEN a.dt_data >= ${inicioMes}::date THEN COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0) ELSE 0 END) AS valor_mes,
              SUM(CASE WHEN a.dt_data >= ${inicioMes}::date THEN COALESCE(e.nr_rp_convenio, 0) + COALESCE(e.nr_rp_particular, 0) ELSE 0 END) AS repasse_mes
       FROM exames e JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento
-      WHERE a.dt_data >= ${inicioAno}::date AND a.dt_data < ${ate}::date AND a.ds_status IS DISTINCT FROM 1
+      WHERE a.dt_data >= ${inicioAno}::date AND a.dt_data < ${ate}::date AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
       GROUP BY 1`,
 
     // Exames marcados como perda, por motivo (mês e acumulado do ano).

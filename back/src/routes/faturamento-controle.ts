@@ -4,6 +4,7 @@ import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { temGlosa, valorGlosa } from '../lib/glosa-sql'
 import { comCache, dataIso, erro, exames, filtros, num, type Filtros } from './faturamento'
+import { realizado } from '../lib/realizado-sql'
 
 // Faturamento — rodada 2: guias e autorizações, demonstrativos de retorno (TISS), produtividade e auditoria automática.
 // Tudo somente leitura: os alertas são possíveis problemas, não erros confirmados; a correção é feita no Clinux.
@@ -239,7 +240,7 @@ function verificacoes(f: FiltrosSimples): Verificacao[] {
   return [
     { id: 'sem_faturamento', titulo: 'Exames realizados sem faturamento há mais de 30 dias', gravidade: 'alta', descricao: 'Exame de convênio sem fatura no Clinux.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`(current_date - a.dt_data) || ' dias sem fatura'`)} FROM ${base}
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0 AND a.dt_data < current_date - 30
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0 AND a.dt_data < current_date - 30
         ORDER BY e.nr_vl_convenio DESC NULLS LAST LIMIT 200` },
     { id: 'faturado_cancelado', titulo: 'Exames faturados com atendimento cancelado', gravidade: 'alta', descricao: 'Faturado sem realização correspondente.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`'atendimento cancelado e exame na fatura ' || f.cd_lancamento`)} FROM ${base}
@@ -252,49 +253,49 @@ function verificacoes(f: FiltrosSimples): Verificacao[] {
     { id: 'cobranca_duplicada', titulo: 'Possível cobrança duplicada', gravidade: 'media', descricao: 'Mesmo paciente, procedimento e dia em mais de um exame de convênio.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`d.vezes || ' exames iguais no dia'`)} FROM ${base}
         JOIN (SELECT a2.cd_paciente, e2.cd_procedimento, a2.dt_data, COUNT(*) AS vezes FROM exames e2 JOIN atendimentos a2 ON a2.cd_atendimento = e2.cd_atendimento
-              WHERE a2.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date AND a2.ds_status IS DISTINCT FROM 1 AND COALESCE(e2.nr_vl_convenio, 0) > 0
+              WHERE a2.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date AND a2.ds_status IS DISTINCT FROM 1 AND ${realizado('a2', 'e2')} AND COALESCE(e2.nr_vl_convenio, 0) > 0
               GROUP BY 1, 2, 3 HAVING COUNT(*) > 1) d ON d.cd_paciente = a.cd_paciente AND d.cd_procedimento = e.cd_procedimento AND d.dt_data = a.dt_data
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND COALESCE(e.nr_vl_convenio, 0) > 0
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND COALESCE(e.nr_vl_convenio, 0) > 0
         ORDER BY a.dt_data, a.cd_paciente LIMIT 200` },
     { id: 'guia_duplicada', titulo: 'Mesma guia em pacientes diferentes', gravidade: 'media', descricao: 'Guia potencialmente duplicada no mesmo convênio.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`d.pacientes || ' pacientes com esta guia'`)} FROM ${base}
         JOIN (SELECT TRIM(e2.ds_guia) AS guia, pl2.cd_fornecedor, COUNT(DISTINCT a2.cd_paciente) AS pacientes FROM exames e2 JOIN atendimentos a2 ON a2.cd_atendimento = e2.cd_atendimento
               LEFT JOIN planos pl2 ON pl2.cd_plano = e2.cd_plano
-              WHERE a2.dt_data BETWEEN ${f.inicio}::date - 90 AND ${f.fim}::date AND NULLIF(TRIM(e2.ds_guia), '') IS NOT NULL AND a2.ds_status IS DISTINCT FROM 1
+              WHERE a2.dt_data BETWEEN ${f.inicio}::date - 90 AND ${f.fim}::date AND NULLIF(TRIM(e2.ds_guia), '') IS NOT NULL AND a2.ds_status IS DISTINCT FROM 1 AND ${realizado('a2', 'e2')}
               GROUP BY 1, 2 HAVING COUNT(DISTINCT a2.cd_paciente) > 1) d ON d.guia = TRIM(e.ds_guia) AND d.cd_fornecedor IS NOT DISTINCT FROM pl.cd_fornecedor
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} ORDER BY TRIM(e.ds_guia) LIMIT 200` },
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} ORDER BY TRIM(e.ds_guia) LIMIT 200` },
     { id: 'autorizacao_duplicada', titulo: 'Mesma autorização em pacientes diferentes', gravidade: 'media', descricao: 'Identificador de autorização duplicado.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`'autorização ' || TRIM(e.ds_autorizacao) || ' em ' || d.pacientes || ' pacientes'`)} FROM ${base}
         JOIN (SELECT TRIM(e2.ds_autorizacao) AS aut, COUNT(DISTINCT a2.cd_paciente) AS pacientes FROM exames e2 JOIN atendimentos a2 ON a2.cd_atendimento = e2.cd_atendimento
-              WHERE a2.dt_data BETWEEN ${f.inicio}::date - 90 AND ${f.fim}::date AND length(TRIM(COALESCE(e2.ds_autorizacao, ''))) >= 4 AND a2.ds_status IS DISTINCT FROM 1
+              WHERE a2.dt_data BETWEEN ${f.inicio}::date - 90 AND ${f.fim}::date AND length(TRIM(COALESCE(e2.ds_autorizacao, ''))) >= 4 AND a2.ds_status IS DISTINCT FROM 1 AND ${realizado('a2', 'e2')}
               GROUP BY 1 HAVING COUNT(DISTINCT a2.cd_paciente) > 1) d ON d.aut = TRIM(e.ds_autorizacao)
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} ORDER BY TRIM(e.ds_autorizacao) LIMIT 200` },
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} ORDER BY TRIM(e.ds_autorizacao) LIMIT 200` },
     { id: 'datas', titulo: 'Datas incompatíveis', gravidade: 'media', descricao: 'Autorização depois do exame ou fatura emitida antes do exame.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`CASE WHEN e.dt_autorizacao > a.dt_data THEN 'autorização em ' || to_char(e.dt_autorizacao, 'DD/MM/YYYY') ELSE 'fatura emitida em ' || to_char(f.dt_emissao, 'DD/MM/YYYY') END`)} FROM ${base}
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND (e.dt_autorizacao > a.dt_data OR f.dt_emissao < a.dt_data)
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND (e.dt_autorizacao > a.dt_data OR f.dt_emissao < a.dt_data)
         ORDER BY e.nr_vl_convenio DESC NULLS LAST LIMIT 200` },
     { id: 'sem_informacao', titulo: 'Exames de convênio sem guia, autorização ou procedimento', gravidade: 'media', descricao: 'Falta de informação essencial para faturar.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`concat_ws(', ', CASE WHEN NULLIF(TRIM(e.ds_guia), '') IS NULL THEN 'sem guia' END, CASE WHEN NULLIF(TRIM(e.ds_autorizacao), '') IS NULL THEN 'sem autorização' END, CASE WHEN e.cd_procedimento IS NULL THEN 'sem procedimento' END)`)} FROM ${base}
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND COALESCE(e.nr_vl_convenio, 0) > 0
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND COALESCE(e.nr_vl_convenio, 0) > 0
           AND (NULLIF(TRIM(e.ds_guia), '') IS NULL OR NULLIF(TRIM(e.ds_autorizacao), '') IS NULL OR e.cd_procedimento IS NULL)
         ORDER BY e.nr_vl_convenio DESC NULLS LAST LIMIT 200` },
     { id: 'valor_zerado', titulo: 'Procedimentos com valor zerado', gravidade: 'media', descricao: 'Exame realizado sem valor de convênio nem particular.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`'valor zerado'`)} FROM ${base}
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND COALESCE(e.nr_vl_convenio, 0) = 0 AND COALESCE(e.nr_vl_particular, 0) = 0
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND COALESCE(e.nr_vl_convenio, 0) = 0 AND COALESCE(e.nr_vl_particular, 0) = 0
         ORDER BY a.dt_data LIMIT 200` },
     { id: 'valor_fora_padrao', titulo: 'Valor muito diferente do habitual no convênio', gravidade: 'baixa', descricao: 'Mais de 50% acima ou abaixo da mediana do mesmo procedimento no mesmo convênio (90 dias).',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`'mediana ' || to_char(md.mediana, 'FM999G999G990D00')`)} FROM ${base}
         JOIN (SELECT e2.cd_procedimento, pl2.cd_fornecedor, percentile_cont(0.5) WITHIN GROUP (ORDER BY e2.nr_vl_convenio) AS mediana, COUNT(*) AS n
               FROM exames e2 JOIN atendimentos a2 ON a2.cd_atendimento = e2.cd_atendimento LEFT JOIN planos pl2 ON pl2.cd_plano = e2.cd_plano
-              WHERE a2.dt_data BETWEEN ${f.fim}::date - 90 AND ${f.fim}::date AND COALESCE(e2.nr_vl_convenio, 0) > 0 AND a2.ds_status IS DISTINCT FROM 1
+              WHERE a2.dt_data BETWEEN ${f.fim}::date - 90 AND ${f.fim}::date AND COALESCE(e2.nr_vl_convenio, 0) > 0 AND a2.ds_status IS DISTINCT FROM 1 AND ${realizado('a2', 'e2')}
               GROUP BY 1, 2 HAVING COUNT(*) >= 5) md ON md.cd_procedimento = e.cd_procedimento AND md.cd_fornecedor IS NOT DISTINCT FROM pl.cd_fornecedor
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND COALESCE(e.nr_vl_convenio, 0) > 0
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND COALESCE(e.nr_vl_convenio, 0) > 0
           AND (e.nr_vl_convenio > md.mediana * 1.5 OR e.nr_vl_convenio < md.mediana * 0.5)
         ORDER BY ABS(e.nr_vl_convenio - md.mediana) DESC LIMIT 200` },
     { id: 'modalidade_divergente', titulo: 'Procedimento de modalidade diferente da sala', gravidade: 'baixa', descricao: 'Divergência entre a modalidade do procedimento e a da sala do atendimento.',
       sql: Prisma.sql`SELECT ${item(Prisma.sql`'procedimento de ' || COALESCE(TRIM(m1.ds_modalidade), '?') || ', sala de ' || COALESCE(TRIM(m2.ds_modalidade), '?')`)} FROM ${base}
         LEFT JOIN modalidades m1 ON m1.cd_modalidade = pr.cd_modalidade LEFT JOIN modalidades m2 ON m2.cd_modalidade = sl.cd_modalidade
-        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 ${conv} AND pr.cd_modalidade IS NOT NULL AND sl.cd_modalidade IS NOT NULL AND pr.cd_modalidade <> sl.cd_modalidade
+        WHERE ${per} AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()} ${conv} AND pr.cd_modalidade IS NOT NULL AND sl.cd_modalidade IS NOT NULL AND pr.cd_modalidade <> sl.cd_modalidade
           AND upper(COALESCE(m2.ds_modalidade, '')) NOT LIKE '%TOTEM%'
         ORDER BY e.nr_vl_convenio DESC NULLS LAST LIMIT 200` },
     { id: 'glosa_sem_guia', titulo: 'Glosas sem guia identificada', gravidade: 'baixa', descricao: 'Exame glosado sem número de guia.',
@@ -363,11 +364,11 @@ async function auditoria(f: FiltrosSimples) {
   // Evolução mensal (6 meses) das verificações de exame mais simples.
   const evolucao = await prisma.$queryRaw<Array<{ mes: string; sem_faturamento: bigint; faturado_cancelado: bigint; datas: bigint; sem_informacao: bigint; valor_zerado: bigint }>>`
     SELECT to_char(a.dt_data, 'YYYY-MM') AS mes,
-           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0 AND a.dt_data < current_date - 30) AS sem_faturamento,
+           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND ${realizado()} AND f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0 AND a.dt_data < current_date - 30) AS sem_faturamento,
            COUNT(*) FILTER (WHERE a.ds_status = 1 AND f.cd_lancamento IS NOT NULL) AS faturado_cancelado,
-           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND (e.dt_autorizacao > a.dt_data OR f.dt_emissao < a.dt_data)) AS datas,
-           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND COALESCE(e.nr_vl_convenio, 0) > 0 AND (NULLIF(TRIM(e.ds_guia), '') IS NULL OR NULLIF(TRIM(e.ds_autorizacao), '') IS NULL)) AS sem_informacao,
-           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND COALESCE(e.nr_vl_convenio, 0) = 0 AND COALESCE(e.nr_vl_particular, 0) = 0) AS valor_zerado
+           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND ${realizado()} AND (e.dt_autorizacao > a.dt_data OR f.dt_emissao < a.dt_data)) AS datas,
+           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND ${realizado()} AND COALESCE(e.nr_vl_convenio, 0) > 0 AND (NULLIF(TRIM(e.ds_guia), '') IS NULL OR NULLIF(TRIM(e.ds_autorizacao), '') IS NULL)) AS sem_informacao,
+           COUNT(*) FILTER (WHERE a.ds_status IS DISTINCT FROM 1 AND ${realizado()} AND COALESCE(e.nr_vl_convenio, 0) = 0 AND COALESCE(e.nr_vl_particular, 0) = 0) AS valor_zerado
     FROM ${exames}
     WHERE a.dt_data >= date_trunc('month', ${f.fim}::date) - interval '5 months' AND a.dt_data <= ${f.fim}::date
       ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
