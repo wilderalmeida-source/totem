@@ -7,8 +7,9 @@ import {
 } from "lucide-react";
 import {
   COR, EsperaDashboard, GraficoDistribuicao, GraficoModalidades, GraficoPorHora, GraficoTendencia, GraficoTipo,
-  Kpi, MapaCalor, MedidorMeta, Painel, corPorMeta, formatarData, formatarMinutos, type CelulaCalor, type Servico, SETOR_INFO,
+  Kpi, MapaCalor, MedidorMeta, Painel, corPorMeta, formatarData, formatarMinutos, type CelulaCalor, type ModoCalor, type Servico, SETOR_INFO, formatarMedia,
 } from "@/components/dashboard/wait-charts";
+import { PicosSetores } from "@/components/dashboard/picos-setores";
 import { DetalheCalorModal } from "@/components/dashboard/heatmap-detail-modal";
 import { AvisoCarregando } from "@/components/dashboard/carregando";
 
@@ -45,6 +46,7 @@ export default function DashboardPage() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [celula, setCelula] = useState<CelulaCalor | null>(null);
+  const [modoCalor, setModoCalor] = useState<ModoCalor>("pacientes");
 
   const escolherPreset = (p: (typeof PRESETS)[number]) => {
     setPreset(p.id);
@@ -93,7 +95,7 @@ export default function DashboardPage() {
 
   const pico = useMemo(() => {
     if (!dados?.porHora.length) return null;
-    const maisMovimento = [...dados.porHora].sort((a, b) => b.total - a.total)[0];
+    const maisMovimento = [...dados.porHora].sort((a, b) => b.mediaDia - a.mediaDia)[0];
     const maiorEspera = [...dados.porHora].filter(h => h.total > 0).sort((a, b) => b.media - a.media)[0];
     return { maisMovimento, maiorEspera };
   }, [dados]);
@@ -204,7 +206,7 @@ export default function DashboardPage() {
               </Painel>
               <Painel titulo="Destaques do período" subtitulo={`${formatarData(dados.periodo.inicio)} a ${formatarData(dados.periodo.fim)}`} icone={Flame}>
                 <div className="space-y-3">
-                  <Destaque rotulo="Horário de maior movimento" valor={pico ? pico.maisMovimento.hora : "—"} detalhe={pico ? `${pico.maisMovimento.total} pacientes · média ${formatarMinutos(pico.maisMovimento.media)}` : ""} cor={COR.primaria} />
+                  <Destaque rotulo="Horário de maior movimento" valor={pico ? pico.maisMovimento.hora : "—"} detalhe={pico ? `${formatarMedia(pico.maisMovimento.mediaDia)} pacientes por dia · espera ${formatarMinutos(pico.maisMovimento.media)}` : ""} cor={COR.primaria} />
                   <Destaque rotulo="Horário com maior espera" valor={pico?.maiorEspera ? pico.maiorEspera.hora : "—"} detalhe={pico?.maiorEspera ? `média ${formatarMinutos(pico.maiorEspera.media)} · ${pico.maiorEspera.total} pacientes` : ""} cor={COR.critico} />
                   <Destaque rotulo="Modalidade com maior espera" valor={piorModalidade?.modalidade ?? "—"} detalhe={piorModalidade ? `média ${formatarMinutos(piorModalidade.media)} · ${piorModalidade.total} pacientes` : ""} cor={COR.atencao} />
                   <Destaque rotulo="Período anterior" valor={formatarMinutos(dados.anterior.media)} detalhe={`${formatarData(dados.periodoAnterior.inicio, true)} a ${formatarData(dados.periodoAnterior.fim, true)} · ${dados.anterior.total} pacientes`} cor={COR.texto} />
@@ -213,7 +215,7 @@ export default function DashboardPage() {
             </div>
 
             <div className="grid gap-6 xl:grid-cols-2">
-              <Painel titulo="Movimento e espera por horário" subtitulo="Barras: pacientes que retiraram senha · Linha: espera média" icone={Clock3}
+              <Painel titulo="Movimento e espera por horário" subtitulo={`Barras: pacientes por dia (média de ${dados.diasComMovimento} ${dados.diasComMovimento === 1 ? "dia" : "dias"} com movimento) · Linha: espera média`} icone={Clock3}
                 acao={<Legenda itens={[["Pacientes", COR.primaria], ["Espera", COR.atencao]]} />}>
                 <GraficoPorHora dados={dados.porHora} meta={meta} />
               </Painel>
@@ -231,8 +233,21 @@ export default function DashboardPage() {
               </Painel>
             </div>
 
-            <Painel titulo="Mapa de calor: dia da semana x horário" subtitulo="Espera média em minutos — clique em um quadrado para ver os pacientes" icone={Flame}>
-              <MapaCalor dados={dados.mapaCalor} meta={meta} onSelecionar={setCelula} />
+            <PicosSetores inicio={inicio} fim={fim} modalidade={modalidade} />
+
+            <Painel titulo="Mapa de calor: dia da semana x horário" icone={Flame}
+              subtitulo={modoCalor === "pacientes"
+                ? "Pacientes por dia (média daquele dia da semana) — quanto mais escuro, mais cheio. Clique para ver os pacientes"
+                : "Espera média em minutos — clique em um quadrado para ver os pacientes"}
+              acao={
+                <div role="group" aria-label="O que o mapa mostra" className="flex rounded-xl border border-slate-200 p-0.5 text-sm font-semibold">
+                  {([["pacientes", "Pacientes"], ["espera", "Espera"]] as const).map(([id, rotulo]) => (
+                    <button key={id} type="button" onClick={() => setModoCalor(id)} aria-pressed={modoCalor === id}
+                      className={`rounded-lg px-3 py-1 ${modoCalor === id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}>{rotulo}</button>
+                  ))}
+                </div>
+              }>
+              <MapaCalor dados={dados.mapaCalor} meta={meta} modo={modoCalor} onSelecionar={setCelula} />
             </Painel>
 
             <Painel titulo="Maiores esperas do período" subtitulo="Os 10 pacientes que ficaram mais tempo como “Aguardando”" icone={AlertTriangle}>

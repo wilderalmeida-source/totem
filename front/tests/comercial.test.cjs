@@ -52,6 +52,29 @@ test('situação: parou, queda, crescendo, novo, ocasional e estável', () => {
   assert.equal(m[2].participacaoExames, 3);
   assert.equal(m[2].examesPorPaciente, 1.2);
   assert.equal(m[2].crescimento, 0);
+  // Tendência: últimos 3 meses x 9 anteriores.
+  assert.equal(m[3].ganhoMensal, 400);
+  assert.equal(m[3].variacaoTendencia, 200);
+  assert.equal(m[3].diferencaMensal, 4);
+  assert.equal(m[2].variacaoTendencia, -70);
+  assert.equal(m[2].diferencaMensal, -7);
+  assert.equal(m[2].ganhoMensal, 0);
+  assert.equal(m[4].variacaoTendencia, null);
+});
+
+test('tendências: grupos e ordem de prioridade', () => {
+  const { tendencias } = load();
+  const med = (id, situacao, extra = {}) => ({ id, situacao, primeiro: null, valor: 0, ganhoMensal: 0, perdaMensal: 0, diferencaMensal: 0, ...extra });
+  const t = tendencias([
+    med(1, 'novo', { primeiro: '2026-10-01', valor: 900 }), med(2, 'novo', { primeiro: '2026-11-15', valor: 100 }),
+    med(3, 'crescendo', { ganhoMensal: 100 }), med(4, 'crescendo', { ganhoMensal: 500 }),
+    med(5, 'queda', { perdaMensal: 50 }), med(6, 'queda', { perdaMensal: 800 }),
+    med(7, 'parou', { perdaMensal: 10 }), med(8, 'estavel'),
+  ]);
+  assert.deepEqual(t.novo.map(m => m.id), [2, 1]);
+  assert.deepEqual(t.crescendo.map(m => m.id), [4, 3]);
+  assert.deepEqual(t.queda.map(m => m.id), [6, 5]);
+  assert.deepEqual(t.parou.map(m => m.id), [7]);
 });
 
 test('concentração e curva ABC', () => {

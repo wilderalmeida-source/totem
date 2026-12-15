@@ -7,7 +7,7 @@
 
 export const SINONIMOS: Record<string, string[]> = {
   '/dashboard/atendimento': ['faltas', 'falta', 'não compareceu', 'não veio', 'no-show', 'comparecimento', 'vagas', 'vagas livres', 'agenda livre', 'ocupação da agenda', 'encaixe', 'encaixes', 'cancelados', 'cancelamento', 'agendados', 'exames agendados', 'exames feitos', 'quem agendou', 'antecedência'],
-  '/dashboard': ['tempo de espera', 'espera', 'fila', 'demora na recepção', 'senha', 'preferencial', 'pico de movimento', 'horário de pico'],
+  '/dashboard': ['tempo de espera', 'espera', 'fila', 'demora na recepção', 'senha', 'preferencial', 'pico de movimento', 'horário de pico', 'horário mais cheio', 'movimento por hora', 'picos por setor', 'recepção mais cheia', 'agendamento mais cheio', 'pacientes por hora'],
   '/desempenho': ['tempo de ficha', 'velocidade da recepção', 'funcionário mais rápido', 'produtividade da recepção', 'recepcionista'],
   '/erros': ['erro de cadastro', 'correção de ficha', 'campo corrigido', 'retrabalho da recepção'],
   '/faturamento': ['faturado', 'faturável', 'produção', 'pendente', 'quanto faturamos', 'faturamento do mês'],
@@ -31,7 +31,7 @@ export const SINONIMOS: Record<string, string[]> = {
   '/laudos': ['laudo', 'laudo atrasado', 'tempo de laudo', 'médico que mais lauda', 'revisão de laudo', 'retificação'],
   '/maquinas': ['máquina parada', 'atraso da agenda', 'fora de ordem', 'ocupação da máquina', 'sala ociosa'],
   '/nps': ['NPS', 'satisfação', 'avaliação', 'google', 'reclamação', 'promotores', 'detratores', 'pesquisa'],
-  '/comercial/solicitantes': ['médico solicitante', 'quem encaminha', 'encaminhamento', 'parou de encaminhar', 'médico em queda', 'ranking de médicos', 'contato do médico'],
+  '/comercial/solicitantes': ['médico solicitante', 'quem encaminha', 'encaminhamento', 'parou de encaminhar', 'médico em queda', 'ranking de médicos', 'contato do médico', 'médicos novos', 'novo solicitante', 'médico crescendo', 'crescendo nos envios', 'declínio nos envios', 'médico em declínio', 'tendência dos médicos'],
   '/comercial/metas': ['meta', 'metas de exames', 'ritmo', 'projeção do mês', 'bater a meta'],
   '/comercial/visitas': ['visita', 'agendar visita', 'agenda do comercial', 'visita a instituição', 'hospital', 'clínica parceira'],
   '/comercial/visitas/efeito': ['efeito da visita', 'resultado da visita', 'visita deu resultado', 'antes e depois'],
@@ -114,6 +114,9 @@ export const CONCEITOS: Conceito[] = [
     texto: 'Todas as telas de análise têm atalhos de período (hoje, 7 dias, mês…) e datas livres no topo. Em várias tabelas e rankings, clicar numa linha filtra a tela por ela. O botão Atualizar busca os dados de novo no Clinux (as telas guardam o resultado por alguns minutos).' },
   { id: 'excluidos', titulo: 'Médicos, convênios ou modalidades que não aparecem', telas: ['/configuracao-analises'],
     texto: 'Em "Configurar analíticos" dá para tirar médicos, convênios, modalidades e procedimentos de cada tela de análise (ex.: TOTEM, testes, taxas). Se algo não aparece numa tela, confira se não foi excluído ali.' },
+  { id: 'perguntas-com-dados', titulo: 'Perguntas com números que o Ajudante responde', telas: [],
+    texto: 'Além de explicar as telas, o Ajudante calcula: exames de cada médico (hoje, semana, mês, ano); quanto cada médico vai receber (repasse calculado + previsão, com os possíveis vales); dia da semana e horário com mais pacientes ou exames (também por modalidade); se dá para atender um dia com X colaboradores na recepção; quanto se perde fechando um dia ou um turno; laudos assinados por médico e modalidade; quantos pacientes há hoje. Cada resposta depende da permissão do usuário.',
+    termos: ['o que você responde', 'o que posso perguntar', 'ajudante', 'perguntas'] },
   { id: 'clinux-somente-leitura', titulo: 'De onde vêm os dados', telas: [],
     texto: 'Os números vêm do banco do Clinux, só para leitura: o sistema não altera nada no Clinux. Correções (faturas, lançamentos, cadastros) são feitas no próprio Clinux e aparecem aqui na próxima atualização.' },
 ]

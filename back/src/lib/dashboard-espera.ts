@@ -93,13 +93,19 @@ export function calcularEspera(
     return { data, total: r.total, media: r.media, mediana: r.mediana, p90: r.p90, percentualMeta: r.percentualMeta }
   })
 
+  // Média por dia: divide pelos dias em que o setor teve movimento (dias fechados não puxam a média para baixo).
+  const datasComMovimento = new Set(atual.map(r => r.data))
+  const diasComMovimento = datasComMovimento.size
+  const diasPorSemana = Array.from({ length: 7 }, () => 0)
+  for (const d of datasComMovimento) diasPorSemana[diaSemana(d)]++
+
   const porHoraMapa = agrupar(atual, r => Number(r.horaSenha.slice(0, 2)))
   const horas = [...porHoraMapa.keys()].sort((a, b) => a - b)
   const porHora = horas.length
     ? Array.from({ length: horas[horas.length - 1] - horas[0] + 1 }, (_, i) => {
       const hora = horas[0] + i
       const r = resumo(porHoraMapa.get(hora) ?? [], metaMinutos)
-      return { hora: `${String(hora).padStart(2, '0')}h`, total: r.total, media: r.media, p90: r.p90 }
+      return { hora: `${String(hora).padStart(2, '0')}h`, total: r.total, mediaDia: diasComMovimento ? arred(r.total / diasComMovimento) : 0, media: r.media, p90: r.p90 }
     })
     : []
 
@@ -122,15 +128,16 @@ export function calcularEspera(
     return { tipo, total: r.total, media: r.media, mediana: r.mediana }
   })
 
-  // Mapa de calor: dia da semana x hora (média em minutos).
+  // Mapa de calor: dia da semana x hora (espera média em minutos e pacientes por dia daquele dia da semana).
   const calor = agrupar(atual, r => `${diaSemana(r.data)}|${Number(r.horaSenha.slice(0, 2))}`)
   const mapaCalor = DIAS_SEMANA.map((dia, idx) => ({
     dia,
     indice: idx, // 0 = domingo, igual ao EXTRACT(DOW) do PostgreSQL
+    dias: diasPorSemana[idx],
     celulas: (horas.length ? Array.from({ length: horas[horas.length - 1] - horas[0] + 1 }, (_, i) => horas[0] + i) : []).map(hora => {
       const valores = calor.get(`${idx}|${hora}`) ?? []
       const r = resumo(valores, metaMinutos)
-      return { hora, total: r.total, media: r.media }
+      return { hora, total: r.total, mediaDia: diasPorSemana[idx] ? arred(r.total / diasPorSemana[idx]) : 0, media: r.media }
     }),
   })).filter(linha => linha.celulas.some(c => c.total > 0))
 
@@ -152,6 +159,7 @@ export function calcularEspera(
       total: variacao(geral.total, prev.total),
       percentualMeta: prev.total ? arred(geral.percentualMeta - prev.percentualMeta) : null,
     },
+    diasComMovimento,
     porDia,
     porHora,
     porModalidade,
@@ -163,3 +171,42 @@ export function calcularEspera(
 }
 
 export type EsperaDashboard = ReturnType<typeof calcularEspera>
+
+// ---- Picos por setor: pacientes por hora (média por dia) em Atendimento, Agendamento e Entrega lado a lado ----
+
+export type Setor = 'atendimento' | 'agendamento' | 'entrega'
+export const SETORES: Setor[] = ['atendimento', 'agendamento', 'entrega']
+export type LinhaPico = { servico: Setor; data: string; hora: number; total: number }
+
+// diaSemana (0 = domingo) restringe a um dia da semana. A média divide pelos dias em que a clínica teve
+// movimento em qualquer setor, para os três ficarem na mesma base e serem comparáveis.
+export function picosPorSetor(linhas: LinhaPico[], filtroDia: number | null = null) {
+  const doDia = filtroDia === null ? linhas : linhas.filter(l => diaSemana(l.data) === filtroDia)
+  const dias = new Set(doDia.map(l => l.data)).size
+  const soma = new Map<number, Record<Setor, number>>()
+  for (const l of doDia) {
+    const s = soma.get(l.hora) ?? { atendimento: 0, agendamento: 0, entrega: 0 }
+    s[l.servico] += l.total
+    soma.set(l.hora, s)
+  }
+  const chaves = [...soma.keys()].sort((a, b) => a - b)
+  const horas = chaves.length
+    ? Array.from({ length: chaves[chaves.length - 1] - chaves[0] + 1 }, (_, i) => {
+      const hora = chaves[0] + i
+      const s = soma.get(hora) ?? { atendimento: 0, agendamento: 0, entrega: 0 }
+      return {
+        hora: `${String(hora).padStart(2, '0')}h`,
+        atendimento: dias ? arred(s.atendimento / dias) : 0,
+        agendamento: dias ? arred(s.agendamento / dias) : 0,
+        entrega: dias ? arred(s.entrega / dias) : 0,
+      }
+    })
+    : []
+  const setores = SETORES.map(servico => {
+    const total = doDia.filter(l => l.servico === servico).reduce((a, l) => a + l.total, 0)
+    const picos = horas.filter(h => h[servico] > 0).sort((a, b) => b[servico] - a[servico]).slice(0, 3)
+      .map(h => ({ hora: h.hora, mediaDia: h[servico] }))
+    return { servico, total, mediaDia: dias ? arred(total / dias) : 0, picos }
+  })
+  return { dias, horas, setores }
+}

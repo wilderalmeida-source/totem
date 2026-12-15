@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, ArrowDownRight, CalendarCheck, CalendarRange, Download, Handshake, Mail, Phone, PieChart, RefreshCw, Search, Sparkles, Stethoscope, TrendingDown, TrendingUp, UserX, Users, X,
+  AlertTriangle, CalendarCheck, CalendarRange, Download, Handshake, Mail, Phone, PieChart, RefreshCw, Search, Sparkles, Stethoscope, TrendingDown, TrendingUp, UserX, Users, X,
 } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COR, CaixaTooltip, Kpi, Painel, Vazio, eixo } from "@/components/dashboard/wait-charts";
@@ -10,7 +10,7 @@ import { Alternador } from "@/components/dashboard/laudos-charts";
 import { AvisoCarregando } from "@/components/dashboard/carregando";
 import { RankingBarras } from "@/components/dashboard/diretoria-charts";
 import { formatarReais } from "@/lib/diretoria";
-import { ROTULO_SITUACAO, concentracao, curvaAbc, montarMedicos, rotuloMes, type Medico, type RespostaSolicitantes, type Situacao } from "@/lib/comercial";
+import { GRUPOS_TENDENCIA, ROTULO_SITUACAO, concentracao, curvaAbc, montarMedicos, rotuloMes, tendencias, type GrupoTendencia, type Medico, type RespostaSolicitantes, type Situacao } from "@/lib/comercial";
 import { ROTULO_VISITA, type Visita } from "@/lib/comercial-gestao";
 
 const R = (n: number) => formatarReais(n, true);
@@ -66,9 +66,13 @@ export default function MedicosSolicitantes() {
 
   const medicos = useMemo(() => (dados ? montarMedicos(dados) : []), [dados]);
   const ativos = medicos.filter(m => m.exames > 0);
-  const parou = medicos.filter(m => m.situacao === "parou").sort((a, b) => b.perdaMensal - a.perdaMensal);
-  const queda = medicos.filter(m => m.situacao === "queda").sort((a, b) => b.perdaMensal - a.perdaMensal);
-  const novos = medicos.filter(m => m.situacao === "novo");
+  const grupos = useMemo(() => tendencias(medicos), [medicos]);
+  const [grupo, setGrupo] = useState<GrupoTendencia>("novo");
+  const verNaTabela = (g: GrupoTendencia) => {
+    setFiltroSit(g);
+    setOrdem(g === "novo" ? "valor" : g === "crescendo" ? "valor" : "perda");
+    document.getElementById("todos-solicitantes")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const lista = useMemo(() => {
     const b = busca.trim().toLowerCase();
     const l = medicos.filter(m => (filtroSit === "todas" ? m.exames > 0 || m.situacao === "parou" || m.situacao === "queda" : m.situacao === filtroSit)
@@ -132,20 +136,9 @@ export default function MedicosSolicitantes() {
               <Kpi titulo="Exames por paciente" valor={dados.totais.pacientes ? (dados.totais.exames / dados.totais.pacientes).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : "—"} icone={Stethoscope} variacao={null} detalhe={`${fmtP(dados.totais.exames ? Math.round((dados.totais.semSolicitante / dados.totais.exames) * 1000) / 10 : null)} dos exames sem solicitante informado`} destaque={COR.secundaria} />
               <Kpi titulo="Concentração do faturamento" valor={fmtP(concentracao(ativos.map(m => m.valor), 10))} icone={PieChart} variacao={null} detalhe={`10 maiores · ${fmtN(curvaAbc(ativos.map(m => m.valor)))} médicos fazem 80% do valor`} destaque={COR.ok} />
               <Kpi titulo="Valor encaminhado" valor={R(dados.totais.valor)} icone={Handshake} variacao={null} detalhe="produção dos exames do período" destaque={COR.ok} />
-              <Kpi titulo="Pararam de encaminhar" valor={fmtN(parou.length)} icone={UserX} variacao={null} detalhe={`${R(parou.reduce((s, m) => s + m.perdaMensal, 0))} por mês deixando de entrar`} destaque={COR.critico} />
-              <Kpi titulo="Em queda" valor={fmtN(queda.length)} icone={TrendingDown} variacao={null} detalhe={`${R(queda.reduce((s, m) => s + m.perdaMensal, 0))} por mês abaixo do habitual`} destaque={COR.atencao} />
-              <Kpi titulo="Novos solicitantes" valor={fmtN(novos.length)} icone={Sparkles} variacao={null} detalhe="primeiro encaminhamento nos últimos 90 dias" destaque={COR.primaria} />
-              <Kpi titulo="Crescendo" valor={fmtN(medicos.filter(m => m.situacao === "crescendo").length)} icone={TrendingUp} variacao={null} detalhe="últimos 3 meses acima de 130% da média" destaque={COR.ok} />
             </div>
 
-            <div className="grid gap-6 xl:grid-cols-2">
-              <Painel titulo="Pararam de encaminhar" subtitulo="Tinham ao menos 1 exame por mês e estão sem encaminhar há mais que o esperado. Ordenados pelo valor mensal que deixou de entrar." icone={UserX}>
-                <ListaAlerta medicos={parou.slice(0, 12)} onAbrir={setSel} tipo="parou" />
-              </Painel>
-              <Painel titulo="Em queda" subtitulo="Média dos últimos 3 meses abaixo de 70% da média dos 9 anteriores." icone={ArrowDownRight}>
-                <ListaAlerta medicos={queda.slice(0, 12)} onAbrir={setSel} tipo="queda" />
-              </Painel>
-            </div>
+            <Tendencias grupos={grupos} grupo={grupo} onGrupo={setGrupo} onAbrir={setSel} onVerTodos={verNaTabela} />
 
             <Painel titulo="Ranking de solicitantes" subtitulo="Quem mais influencia a produção da clínica no período." icone={TrendingUp}
               acao={<Alternador valor={rankBy} onChange={x => setRankBy(x as typeof rankBy)} opcoes={[["valor", "Faturamento"], ["exames", "Exames"], ["pacientes", "Pacientes"]]} />}>
@@ -153,6 +146,7 @@ export default function MedicosSolicitantes() {
                 formatar={rankBy === "valor" ? undefined : fmtN} limite={15} />
             </Painel>
 
+            <div id="todos-solicitantes" className="scroll-mt-4" />
             <Painel titulo="Todos os solicitantes" subtitulo="Clique num médico para ver a evolução, as modalidades, os convênios e o contato." icone={Users}
               acao={<div className="flex flex-wrap items-center gap-2">
                 <label className="flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm"><Search size={15} className="text-slate-400" /><input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Nome, CRM, especialidade…" className="w-48 bg-transparent outline-none" /></label>
@@ -197,20 +191,103 @@ export default function MedicosSolicitantes() {
   );
 }
 
-function ListaAlerta({ medicos, onAbrir, tipo }: { medicos: Medico[]; onAbrir: (id: number) => void; tipo: "parou" | "queda" }) {
-  if (!medicos.length) return <p className="py-8 text-center text-sm text-slate-400">{tipo === "parou" ? "Nenhum solicitante parou de encaminhar." : "Nenhum solicitante em queda."}</p>;
+const GRUPO_INFO: Record<GrupoTendencia, { titulo: string; icone: typeof Users; cor: string; fundo: string; vazio: string }> = {
+  novo: { titulo: "Novos", icone: Sparkles, cor: "#0284c7", fundo: "bg-sky-50 ring-sky-300", vazio: "Nenhum médico encaminhou pela primeira vez nos últimos 90 dias." },
+  crescendo: { titulo: "Crescendo", icone: TrendingUp, cor: "#059669", fundo: "bg-emerald-50 ring-emerald-300", vazio: "Nenhum médico com envios acima de 130% da média." },
+  queda: { titulo: "Em queda", icone: TrendingDown, cor: "#d97706", fundo: "bg-amber-50 ring-amber-300", vazio: "Nenhum médico com envios abaixo de 70% da média." },
+  parou: { titulo: "Pararam", icone: UserX, cor: "#dc2626", fundo: "bg-red-50 ring-red-300", vazio: "Nenhum solicitante parou de encaminhar." },
+};
+const n1 = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
+/** Novos, crescendo, em queda e pararam: um clique no grupo mostra os médicos, já na ordem de prioridade. */
+function Tendencias({ grupos, grupo, onGrupo, onAbrir, onVerTodos }: {
+  grupos: Record<GrupoTendencia, Medico[]>; grupo: GrupoTendencia; onGrupo: (g: GrupoTendencia) => void; onAbrir: (id: number) => void; onVerTodos: (g: GrupoTendencia) => void;
+}) {
+  const soma = (l: Medico[], k: "ganhoMensal" | "perdaMensal") => l.reduce((s, m) => s + m[k], 0);
+  const resumo: Record<GrupoTendencia, string> = {
+    novo: "1º envio nos últimos 90 dias",
+    crescendo: `+${R(soma(grupos.crescendo, "ganhoMensal"))} por mês`,
+    queda: `−${R(soma(grupos.queda, "perdaMensal"))} por mês`,
+    parou: `−${R(soma(grupos.parou, "perdaMensal"))} por mês`,
+  };
+  const lista = grupos[grupo];
+  const info = GRUPO_INFO[grupo];
   return (
-    <ul className="divide-y divide-slate-100">
-      {medicos.map(m => (
-        <li key={m.id}>
-          <button onClick={() => onAbrir(m.id)} className="flex w-full items-center justify-between gap-3 px-1 py-2.5 text-left hover:bg-slate-50">
-            <span className="min-w-0"><b className="block truncate text-slate-900">{m.nome}</b>
-              <span className="block truncate text-xs text-slate-500">{tipo === "parou" ? `último em ${data(m.ultimo)} (há ${m.diasSem} dias) · média ${m.mediaMensal.toLocaleString("pt-BR")} exames/mês` : `${m.media3.toLocaleString("pt-BR")} exames/mês nos últimos 3 meses, antes ${m.media9.toLocaleString("pt-BR")}`}</span></span>
-            <span className="shrink-0 text-right"><b className="tabular-nums text-red-600">{R(m.perdaMensal)}</b><span className="block text-xs text-slate-400">por mês</span></span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <Painel titulo="Novos, crescendo e em queda" subtitulo="Compara a média de exames dos últimos 3 meses completos com a dos 9 meses anteriores. Clique num grupo para ver os médicos." icone={TrendingUp}>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {GRUPOS_TENDENCIA.map(g => {
+          const I = GRUPO_INFO[g];
+          const ativo = g === grupo;
+          return (
+            <button key={g} type="button" onClick={() => onGrupo(g)} aria-pressed={ativo}
+              className={`rounded-2xl border p-4 text-left transition ${ativo ? `${I.fundo} border-transparent ring-2` : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+              <span className="flex items-center gap-2 text-sm font-bold text-slate-700"><I.icone size={16} style={{ color: I.cor }} />{I.titulo}</span>
+              <span className="mt-1 block text-3xl font-extrabold tabular-nums text-slate-900">{fmtN(grupos[g].length)}</span>
+              <span className="block text-xs text-slate-500">{resumo[g]}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {!lista.length ? <p className="py-8 text-center text-sm text-slate-400">{info.vazio}</p> : (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead><tr className="text-right text-xs uppercase tracking-wider text-slate-500">
+              <th className="rounded-l-xl bg-slate-50 px-3 py-2 text-left">Médico</th>
+              <th className="bg-slate-50 px-3 py-2 text-left">Últimos 13 meses</th>
+              {grupo === "novo" ? <>
+                <th className="bg-slate-50 px-3 py-2">1º envio</th><th className="bg-slate-50 px-3 py-2">Exames no período</th><th className="rounded-r-xl bg-slate-50 px-3 py-2">Valor no período</th>
+              </> : grupo === "parou" ? <>
+                <th className="bg-slate-50 px-3 py-2">Último envio</th><th className="bg-slate-50 px-3 py-2">Média antes</th><th className="rounded-r-xl bg-slate-50 px-3 py-2">Deixando de entrar</th>
+              </> : <>
+                <th className="bg-slate-50 px-3 py-2">Exames/mês antes → agora</th><th className="bg-slate-50 px-3 py-2">Variação</th><th className="rounded-r-xl bg-slate-50 px-3 py-2">{grupo === "crescendo" ? "A mais por mês" : "A menos por mês"}</th>
+              </>}
+            </tr></thead>
+            <tbody>
+              {lista.slice(0, 15).map(m => (
+                <tr key={m.id} onClick={() => onAbrir(m.id)} className="cursor-pointer border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                  <td className="max-w-[260px] px-3 py-2"><b className="block truncate text-slate-900" title={m.nome}>{m.nome}</b><span className="block truncate text-xs text-slate-400">{[m.especialidade, m.cidade].filter(Boolean).join(" · ") || "—"}</span></td>
+                  <td className="px-3 py-2"><MiniSerie serie={m.serie} cor={info.cor} /></td>
+                  {grupo === "novo" ? <>
+                    <td className="px-3 py-2 text-right tabular-nums">{data(m.primeiro)}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmtN(m.exames)}</td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums">{R(m.valor)}</td>
+                  </> : grupo === "parou" ? <>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{data(m.ultimo)}<span className="block text-xs font-bold text-red-600">há {m.diasSem} dias</span></td>
+                    <td className="px-3 py-2 text-right tabular-nums">{n1(m.mediaMensal)}/mês</td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums text-red-600">−{R(m.perdaMensal)}</td>
+                  </> : <>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{n1(m.media9)} → <b>{n1(m.media3)}</b></td>
+                    <td className={`px-3 py-2 text-right font-bold tabular-nums ${grupo === "crescendo" ? "text-emerald-600" : "text-red-600"}`}>{m.variacaoTendencia === null ? "—" : `${m.variacaoTendencia > 0 ? "+" : ""}${fmtP(m.variacaoTendencia)}`}</td>
+                    <td className={`px-3 py-2 text-right font-bold tabular-nums ${grupo === "crescendo" ? "text-emerald-600" : "text-red-600"}`}>{grupo === "crescendo" ? `+${R(m.ganhoMensal)}` : `−${R(m.perdaMensal)}`}</td>
+                  </>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>{lista.length > 15 ? `Mostrando os 15 primeiros de ${fmtN(lista.length)}. ` : ""}{grupo === "novo" ? "Mais recentes primeiro." : grupo === "crescendo" ? "Maior ganho mensal primeiro." : "Maior perda mensal primeiro."} Clique num médico para ver os detalhes e o contato.</span>
+            <button type="button" onClick={() => onVerTodos(grupo)} className="rounded-xl border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50">Ver todos na tabela (com CSV)</button>
+          </div>
+        </div>
+      )}
+    </Painel>
+  );
+}
+
+/** Linha mínima de exames por mês; os 3 últimos meses (base da tendência) ficam destacados. */
+function MiniSerie({ serie, cor }: { serie: Medico["serie"]; cor: string }) {
+  const L = 112, A = 30, max = Math.max(1, ...serie.map(s => s.exames));
+  const pts = serie.map((s, i) => [2 + (i * (L - 4)) / Math.max(1, serie.length - 1), A - 3 - (s.exames / max) * (A - 6)] as const);
+  const linha = (l: typeof pts) => l.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const texto = serie.map(s => `${rotuloMes(s.mes)}: ${s.exames}`).join(" · ");
+  return (
+    <svg width={L} height={A} role="img" aria-label={`Exames por mês: ${texto}`}>
+      <title>{texto}</title>
+      <polyline points={linha(pts)} fill="none" stroke="#94a3b8" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <polyline points={linha(pts.slice(-3))} fill="none" stroke={cor} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={3} fill={cor} />
+    </svg>
   );
 }
 

@@ -40,7 +40,14 @@ export type Medico = {
   exames: number; pacientes: number; valor: number; examesPorPaciente: number | null; participacaoExames: number | null; participacaoValor: number | null
   mediaMensal: number; mediaMensalValor: number; mesAtual: number; mesAnterior: number; crescimento: number | null
   media3: number; media9: number; primeiro: string | null; ultimo: string | null; diasSem: number | null; limiteDias: number
-  situacao: Situacao; perdaMensal: number; serie: Array<{ mes: string; exames: number; valor: number }>
+  situacao: Situacao; perdaMensal: number
+  /** Variação da média dos últimos 3 meses sobre a dos 9 anteriores (%), em exames; null sem base anterior. */
+  variacaoTendencia: number | null
+  /** Diferença em exames por mês: média dos 3 últimos − média dos 9 anteriores. */
+  diferencaMensal: number
+  /** Crescendo: quanto a mais entra por mês (média dos 3 últimos − média dos 9 anteriores, em valor). */
+  ganhoMensal: number
+  serie: Array<{ mes: string; exames: number; valor: number }>
 };
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null);
@@ -53,6 +60,7 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : nul
  *  - queda: média dos últimos 3 meses abaixo de 70% da média dos 9 anteriores;
  *  - crescendo: acima de 130%; ocasional: menos de 1 exame/mês em média; estável: o resto.
  * Perda mensal estimada (valor): parou = média mensal de valor; queda = média dos 9 anteriores − média dos 3 últimos.
+ * Ganho mensal estimado (valor, só crescendo): média dos 3 últimos − média dos 9 anteriores.
  */
 export function montarMedicos(d: RespostaSolicitantes): Medico[] {
   const ref = mesReferencia(d.periodo.fim, d.hoje);
@@ -85,6 +93,7 @@ export function montarMedicos(d: RespostaSolicitantes): Medico[] {
     else if (media9 > 0 && media3 > media9 * 1.3) situacao = "crescendo";
     const perdaMensal = situacao === "parou" ? mediaMensalValor
       : situacao === "queda" ? Math.max(0, media(ant9, "valor") - media(ult3, "valor")) : 0;
+    const ganhoMensal = situacao === "crescendo" ? Math.max(0, media(ult3, "valor") - media(ant9, "valor")) : 0;
     const mesAtual = val(ref).exames, mesAnterior = val(deslocarMes(ref, -1)).exames;
     return {
       id, nome: info?.nome ?? `Médico ${id}`, crm: info?.crm ? `${info.crm}${info.uf ? `/${info.uf}` : ""}` : null, especialidade: info?.especialidade ?? null,
@@ -95,9 +104,29 @@ export function montarMedicos(d: RespostaSolicitantes): Medico[] {
       mediaMensal: Math.round(mediaMensal * 10) / 10, mediaMensalValor, mesAtual, mesAnterior,
       crescimento: mesAnterior ? Math.round(((mesAtual - mesAnterior) / mesAnterior) * 1000) / 10 : null,
       media3: Math.round(media3 * 10) / 10, media9: Math.round(media9 * 10) / 10,
+      variacaoTendencia: media9 ? Math.round(((media3 - media9) / media9) * 1000) / 10 : null,
+      diferencaMensal: Math.round((media3 - media9) * 10) / 10, ganhoMensal,
       primeiro: h?.primeiro ?? null, ultimo: h?.ultimo ?? null, diasSem, limiteDias, situacao, perdaMensal, serie,
     };
   });
+}
+
+export type GrupoTendencia = "novo" | "crescendo" | "queda" | "parou";
+export const GRUPOS_TENDENCIA: GrupoTendencia[] = ["novo", "crescendo", "queda", "parou"];
+
+/**
+ * Listas de acompanhamento comercial, já na ordem de prioridade:
+ *  - novos: mais recentes primeiro (desempate pelo valor do período);
+ *  - crescendo: maior ganho mensal; em queda e pararam: maior perda mensal.
+ */
+export function tendencias(medicos: Medico[]): Record<GrupoTendencia, Medico[]> {
+  const de = (g: GrupoTendencia) => medicos.filter(m => m.situacao === g);
+  return {
+    novo: de("novo").sort((a, b) => (b.primeiro ?? "").localeCompare(a.primeiro ?? "") || b.valor - a.valor),
+    crescendo: de("crescendo").sort((a, b) => b.ganhoMensal - a.ganhoMensal || b.diferencaMensal - a.diferencaMensal),
+    queda: de("queda").sort((a, b) => b.perdaMensal - a.perdaMensal || a.diferencaMensal - b.diferencaMensal),
+    parou: de("parou").sort((a, b) => b.perdaMensal - a.perdaMensal),
+  };
 }
 
 /** Participação dos N maiores no total. */

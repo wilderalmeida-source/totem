@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../config/prismaDB'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
-import { calcularEspera, type EsperaRegistro } from '../lib/dashboard-espera'
+import { calcularEspera, picosPorSetor, SETORES, type EsperaRegistro, type LinhaPico } from '../lib/dashboard-espera'
 import { lerConfigAnalise } from '../lib/config-analises'
 
 const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -25,6 +25,35 @@ const filtrosDetalhe = filtrosBase.extend({
   diaSemana: z.coerce.number().int().min(0).max(6), // 0 = domingo
   hora: z.coerce.number().int().min(0).max(23),
 }).superRefine(validarPeriodo)
+
+const filtrosPicos = z.object({
+  inicio: dataIso,
+  fim: dataIso,
+  modalidade: z.coerce.number().int().positive().optional(),
+  diaSemana: z.coerce.number().int().min(0).max(6).optional(), // 0 = domingo
+}).superRefine(validarPeriodo)
+
+// Contagens por dia e hora dos três setores (consulta pesada): cache curto por período e modalidade.
+const cachePicos = new Map<string, { em: number; linhas: LinhaPico[] }>()
+const CACHE_PICOS_MS = 5 * 60_000
+
+/** Pacientes por dia e hora nos três setores (também usado pela ferramenta da IA). */
+export async function carregarPicos(inicio: string, fim: string, modalidade: number | null): Promise<LinhaPico[]> {
+  const chave = `${inicio}|${fim}|${modalidade ?? ''}`
+  const cache = cachePicos.get(chave)
+  if (cache && Date.now() - cache.em <= CACHE_PICOS_MS) return cache.linhas
+  const { modalidadesTotem: totem, modalidadesExcluidas: excluidas } = await lerConfigAnalise('espera')
+  const porSetor = await Promise.all(SETORES.map(async servico => {
+    const rows = await prisma.$queryRaw<Array<{ data: string; hora: number; total: bigint }>>`
+      ${ctes({ inicio, fim, modalidade, servico, totem, excluidas })}
+      SELECT f.data, f.hora, COUNT(*) AS total FROM finalizadas f GROUP BY f.data, f.hora`
+    return rows.map(r => ({ servico, data: r.data, hora: Number(r.hora), total: Number(r.total) }))
+  }))
+  const linhas = porSetor.flat()
+  cachePicos.set(chave, { em: Date.now(), linhas })
+  if (cachePicos.size > 50) cachePicos.delete(cachePicos.keys().next().value!)
+  return linhas
+}
 
 type Filtros = {
   inicio: string; fim: string; modalidade: number | null; servico: 'atendimento' | 'agendamento' | 'entrega'
@@ -271,5 +300,15 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       media: itens.length ? Math.round((soma / itens.length) * 10) / 10 : 0,
       itens,
     }
+  })
+
+  // Picos por setor: pacientes por hora (média por dia) em Atendimento, Agendamento e Entrega juntos.
+  // Mesmo critério de "Movimento e espera por horário" (um registro por paciente no dia, pela hora da senha).
+  fastify.get('/clinux/dashboard/espera/picos', async (request, reply) => {
+    const parsed = filtrosPicos.safeParse(request.query)
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Filtros inválidos.' })
+    const { inicio, fim, modalidade, diaSemana } = parsed.data
+    const linhas = await carregarPicos(inicio, fim, modalidade ?? null)
+    return { periodo: { inicio, fim }, diaSemana: diaSemana ?? null, ...picosPorSetor(linhas, diaSemana ?? null) }
   })
 }

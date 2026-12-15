@@ -23,11 +23,13 @@ export type EsperaDashboard = {
   anterior: { media: number; mediana: number; p90: number; total: number; percentualMeta: number };
   variacao: { media: number | null; mediana: number | null; p90: number | null; total: number | null; percentualMeta: number | null };
   porDia: Array<{ data: string; total: number; media: number; mediana: number; p90: number; percentualMeta: number }>;
-  porHora: Array<{ hora: string; total: number; media: number; p90: number }>;
+  diasComMovimento: number;
+  // mediaDia = pacientes por dia em que o setor teve movimento (dias fechados não entram).
+  porHora: Array<{ hora: string; total: number; mediaDia: number; media: number; p90: number }>;
   porModalidade: Array<{ modalidade: string; total: number; media: number; mediana: number; p90: number; percentualMeta: number }>;
   distribuicao: Array<{ faixa: string; total: number; acimaMeta: boolean }>;
   porTipo: Array<{ tipo: string; total: number; media: number; mediana: number }>;
-  mapaCalor: Array<{ dia: string; indice: number; celulas: Array<{ hora: number; total: number; media: number }> }>;
+  mapaCalor: Array<{ dia: string; indice: number; dias: number; celulas: Array<{ hora: number; total: number; mediaDia: number; media: number }> }>;
   maioresEsperas: Array<{ data: string; horaSenha: string; cdPaciente: number | null; paciente: string | null; modalidade: string; preferencial: boolean; minutos: number }>;
   modalidades: Array<{ id: number; nome: string }>;
   // Só na Entrega de resultados: pacientes que abriram o resultado pela internet (web_resultados).
@@ -224,17 +226,18 @@ export function GraficoPorHora({ dados, meta }: { dados: EsperaDashboard["porHor
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke={COR.grade} vertical={false} />
           <XAxis dataKey="hora" tick={eixo} tickLine={false} axisLine={false} />
-          <YAxis yAxisId="vol" tick={eixo} tickLine={false} axisLine={false} width={44} allowDecimals={false} />
+          <YAxis yAxisId="vol" tick={eixo} tickLine={false} axisLine={false} width={44} />
           <YAxis yAxisId="min" orientation="right" tick={eixo} tickLine={false} axisLine={false} unit=" m" width={52} />
           <Tooltip cursor={{ fill: "color-mix(in srgb, var(--system-blue, #2563eb) 8%, transparent)" }} content={({ active, payload }) => {
             if (!active || !payload?.length) return null;
             const p = payload[0].payload as EsperaDashboard["porHora"][number];
             return <CaixaTooltip titulo={`Das ${p.hora} às ${String(Number(p.hora.slice(0, 2)) + 1).padStart(2, "0")}h`} linhas={[
-              { cor: COR.primaria, rotulo: "Pacientes", valor: p.total.toLocaleString("pt-BR") },
+              { cor: COR.primaria, rotulo: "Pacientes por dia", valor: formatarMedia(p.mediaDia) },
+              { cor: COR.texto, rotulo: "Total no período", valor: p.total.toLocaleString("pt-BR") },
               { cor: corPorMeta(p.media, meta), rotulo: "Espera média", valor: formatarMinutos(p.media) },
             ]} />;
           }} />
-          <Bar yAxisId="vol" dataKey="total" fill="url(#gVolume)" radius={[8, 8, 0, 0]} maxBarSize={36} animationDuration={800} />
+          <Bar yAxisId="vol" dataKey="mediaDia" fill="url(#gVolume)" radius={[8, 8, 0, 0]} maxBarSize={36} animationDuration={800} />
           <Line yAxisId="min" type="monotone" dataKey="media" stroke={COR.atencao} strokeWidth={3} dot={{ r: 3, fill: COR.atencao }} activeDot={{ r: 6, strokeWidth: 3, stroke: "#fff" }} animationDuration={1000} />
         </ComposedChart>
       </ResponsiveContainer>
@@ -343,6 +346,17 @@ export function GraficoTipo({ dados, meta }: { dados: EsperaDashboard["porTipo"]
 }
 
 export type CelulaCalor = { diaIndice: number; dia: string; hora: number; total: number; media: number };
+export type ModoCalor = "pacientes" | "espera";
+
+export function formatarMedia(valor: number) {
+  return valor.toLocaleString("pt-BR", { maximumFractionDigits: valor < 10 ? 1 : 0 });
+}
+
+// Pacientes: um só tom, do claro (pouco movimento) ao escuro (pico), relativo ao maior quadrado.
+function corPacientes(valor: number, maximo: number) {
+  const t = maximo ? Math.min(1, valor / maximo) : 0;
+  return `color-mix(in srgb, var(--system-blue, #2563eb) ${Math.round(12 + t * 88)}%, var(--system-raised, #f1f5f9))`;
+}
 
 // Verde até metade da meta, passando por âmbar na meta, até vermelho em 2x a meta.
 export function corCalor(media: number, meta: number) {
@@ -350,8 +364,9 @@ export function corCalor(media: number, meta: number) {
   return `hsl(${Math.round(150 - t * 150)} 75% ${50 - t * 4}%)`;
 }
 
-export function MapaCalor({ dados, meta, onSelecionar }: { dados: EsperaDashboard["mapaCalor"]; meta: number; onSelecionar?: (celula: CelulaCalor) => void }) {
+export function MapaCalor({ dados, meta, modo = "espera", onSelecionar }: { dados: EsperaDashboard["mapaCalor"]; meta: number; modo?: ModoCalor; onSelecionar?: (celula: CelulaCalor) => void }) {
   if (!dados.length) return <Vazio altura={220} />;
+  const maximo = Math.max(...dados.flatMap(l => l.celulas.map(c => c.mediaDia)));
   const horas = dados[0].celulas.map(c => c.hora);
   const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
   return (
@@ -362,20 +377,26 @@ export function MapaCalor({ dados, meta, onSelecionar }: { dados: EsperaDashboar
         {dados.map(linha => (
           <div key={linha.dia} className="contents">
             <span className="flex items-center text-xs font-bold text-slate-600">{linha.dia}</span>
-            {linha.celulas.map(c => c.total ? (
-              <button
-                key={c.hora}
-                type="button"
-                onClick={() => onSelecionar?.({ diaIndice: linha.indice, dia: linha.dia, hora: c.hora, total: c.total, media: c.media })}
-                title={`${linha.dia} ${hh(c.hora)} · média ${formatarMinutos(c.media)} · ${c.total} pacientes — clique para ver os pacientes`}
-                aria-label={`${linha.dia} às ${hh(c.hora)}: média ${formatarMinutos(c.media)}, ${c.total} pacientes. Ver detalhes.`}
-                className="flex h-10 cursor-pointer items-center justify-center rounded-lg text-[11px] font-bold text-white outline-none ring-offset-2 transition hover:z-10 hover:scale-110 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-blue-500"
-                style={{ background: corCalor(c.media, meta) }}
-              >
-                {Math.round(c.media)}
-              </button>
-            ) : (
-              <div key={c.hora} title={`${linha.dia} ${hh(c.hora)} · sem pacientes`} className="h-10 rounded-lg" style={{ background: "var(--system-raised, #f1f5f9)" }} />
+            {linha.celulas.map(c => {
+              if (!c.total) return null;
+              const pacientes = modo === "pacientes";
+              const forte = !pacientes || (maximo ? c.mediaDia / maximo : 0) > 0.45;
+              const texto = `${linha.dia} ${hh(c.hora)}: ${formatarMedia(c.mediaDia)} pacientes por dia (${linha.dias} ${linha.dias === 1 ? "dia" : "dias"}), espera média ${formatarMinutos(c.media)}. Clique para ver os pacientes.`;
+              return (
+                <button
+                  key={c.hora}
+                  type="button"
+                  onClick={() => onSelecionar?.({ diaIndice: linha.indice, dia: linha.dia, hora: c.hora, total: c.total, media: c.media })}
+                  title={texto}
+                  aria-label={texto}
+                  className={`flex h-10 cursor-pointer items-center justify-center rounded-lg text-[11px] font-bold outline-none ring-offset-2 transition hover:z-10 hover:scale-110 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-blue-500 ${forte ? "text-white" : "text-slate-700"}`}
+                  style={{ background: pacientes ? corPacientes(c.mediaDia, maximo) : corCalor(c.media, meta) }}
+                >
+                  {pacientes ? formatarMedia(c.mediaDia) : Math.round(c.media)}
+                </button>
+              );
+            }).map((el, i) => el ?? (
+              <div key={`v${i}`} title={`${linha.dia} ${hh(linha.celulas[i].hora)} · sem pacientes`} className="h-10 rounded-lg" style={{ background: "var(--system-raised, #f1f5f9)" }} />
             ))}
           </div>
         ))}
@@ -383,9 +404,15 @@ export function MapaCalor({ dados, meta, onSelecionar }: { dados: EsperaDashboar
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span>Clique em um quadrado para ver os pacientes daquele dia e horário.</span>
         <span className="flex items-center gap-2">
-          <span>Menor espera</span>
-          <span className="h-2.5 w-40 rounded-full" style={{ background: `linear-gradient(90deg, ${corCalor(0, meta)}, ${corCalor(meta, meta)}, ${corCalor(meta * 2, meta)})` }} />
-          <span>Maior espera</span>
+          {modo === "pacientes" ? (<>
+            <span>Menos pacientes</span>
+            <span className="h-2.5 w-40 rounded-full" style={{ background: `linear-gradient(90deg, ${corPacientes(0, 1)}, ${corPacientes(1, 1)})` }} />
+            <span>Mais pacientes</span>
+          </>) : (<>
+            <span>Menor espera</span>
+            <span className="h-2.5 w-40 rounded-full" style={{ background: `linear-gradient(90deg, ${corCalor(0, meta)}, ${corCalor(meta, meta)}, ${corCalor(meta * 2, meta)})` }} />
+            <span>Maior espera</span>
+          </>)}
         </span>
       </div>
     </div>

@@ -2,14 +2,23 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, BookOpen, ChevronDown, ExternalLink, Lightbulb, ListChecks, Lock, MapPin, Search, Sparkles, X } from "lucide-react";
+import { BarChart3, Bot, BookOpen, Calculator, ChevronDown, ExternalLink, Info, Lightbulb, ListChecks, Lock, MapPin, Search, ShieldCheck, Sparkles, X } from "lucide-react";
 
 // Ajudante: explica a tela aberta e responde "onde fica / o que é / como faço" com a base de ajuda do back
-// (/clinux/ajuda). Não vê dados de pacientes nem números da tela; só textos de ajuda.
+// (/clinux/ajuda), com números do catálogo de perguntas e, se configurada no servidor, a IA na nuvem
+// (/clinux/ajuda/ia): nomes de pessoas viram códigos antes de sair e voltam só aqui.
 
 type Tipo = "tela" | "grafico" | "conceito" | "como";
 type Resultado = { id: string; tipo: Tipo; titulo: string; texto: string; passos?: string[]; href: string | null; caminho: string | null; permissao: string | null; confianca: number };
-type RespostaPergunta = { modo: "significado" | "palavras"; encontrou: boolean; resultados: Resultado[] };
+type Formato = "texto" | "numero" | "reais" | "decimal";
+type Dados = {
+  intencao: string; titulo: string; entendi: string[]; resumo: string
+  tabela?: { colunas: string[]; formatos: Formato[]; linhas: Array<Array<string | number | null>> }
+  avisos?: string[]; href?: string
+};
+type RespostaPergunta = { modo: "significado" | "palavras"; encontrou: boolean; resultados: Resultado[]; dados?: Dados | null; semPermissao?: boolean; erroDados?: string | null };
+type RespostaIA = { texto: string; dados: Dados[]; ferramentas: string[]; foraDoEscopo?: boolean; aviso?: string };
+type EstadoIA = { carregando: boolean; resposta: RespostaIA | null; erro: string };
 type AjudaTela = {
   tela: { href: string; titulo: string; descricao: string; caminho: string; indicadores: string[] }
   graficos: Array<{ titulo: string; subtitulo: string | null }>
@@ -23,7 +32,7 @@ const ROTULO: Record<Tipo, { texto: string; cor: string; icone: typeof BookOpen 
   conceito: { texto: "O que significa", cor: "bg-amber-100 text-amber-800", icone: Lightbulb },
   como: { texto: "Passo a passo", cor: "bg-emerald-100 text-emerald-800", icone: ListChecks },
 };
-const EXEMPLOS = ["Onde vejo as faltas dos pacientes?", "O que é glosa?", "Quanto o médico vai receber?", "Como agendar uma visita?", "Lucro do mês"];
+const EXEMPLOS = ["Quantos pacientes tenho hoje?", "Quantos exames cada médico fez?", "Qual dia da semana tem mais pacientes?", "Consigo atender o sábado com 3 atendentes?", "Quanto perco se fechar sábado à tarde?", "O que é glosa?"];
 
 export default function Ajudante({ pathname, permissions, acimaDoPdf }: { pathname: string; permissions: string[]; acimaDoPdf: boolean }) {
   const [aberto, setAberto] = useState(false);
@@ -33,10 +42,17 @@ export default function Ajudante({ pathname, permissions, acimaDoPdf }: { pathna
   const [daTela, setDaTela] = useState<AjudaTela | undefined>(undefined);
   const [erro, setErro] = useState("");
   const entrada = useRef<HTMLInputElement>(null);
+  const [iaNuvem, setIaNuvem] = useState(false);
+  const [ia, setIa] = useState<EstadoIA | null>(null);
+  const seq = useRef(0);
 
   const pode = (perm: string | null) => perm === null || permissions.includes("*") || permissions.includes(perm);
 
-  useEffect(() => { setDaTela(undefined); setResposta(null); setPergunta(""); }, [pathname]);
+  useEffect(() => { setDaTela(undefined); setResposta(null); setPergunta(""); setIa(null); }, [pathname]);
+  useEffect(() => {
+    if (!aberto) return;
+    fetch("/api/backend/clinux/ajuda/status", { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(j => setIaNuvem(Boolean(j?.iaNuvem))).catch(() => setIaNuvem(false));
+  }, [aberto]);
   useEffect(() => {
     if (!aberto || daTela !== undefined) return;
     fetch(`/api/backend/clinux/ajuda/tela?${new URLSearchParams({ href: pathname })}`, { cache: "no-store" })
@@ -50,17 +66,32 @@ export default function Ajudante({ pathname, permissions, acimaDoPdf }: { pathna
     return () => window.removeEventListener("keydown", esc);
   }, [aberto]);
 
+  async function perguntarIA(texto: string, id: number) {
+    setIa({ carregando: true, resposta: null, erro: "" });
+    try {
+      const r = await fetch(`/api/backend/clinux/ajuda/ia?${new URLSearchParams({ q: texto, tela: pathname })}`, { cache: "no-store" });
+      const j = await r.json();
+      if (id !== seq.current) return;
+      if (!r.ok) throw new Error(j.error ?? "A IA não respondeu.");
+      setIa({ carregando: false, resposta: j, erro: "" });
+    } catch (e) { if (id === seq.current) setIa({ carregando: false, resposta: null, erro: e instanceof Error ? e.message : "Erro" }); }
+  }
+
   async function perguntar(q: string) {
     const texto = q.trim();
-    setPergunta(q);
+    const id = ++seq.current;
+    setPergunta(q); setIa(null);
     if (texto.length < 2) { setResposta(null); return; }
     setBuscando(true); setErro("");
     try {
       const r = await fetch(`/api/backend/clinux/ajuda/perguntar?${new URLSearchParams({ q: texto, tela: pathname })}`, { cache: "no-store" });
       const j = await r.json();
+      if (id !== seq.current) return;
       if (!r.ok) throw new Error(j.error ?? "Não foi possível consultar o ajudante.");
       setResposta(j);
-    } catch (e) { setErro(e instanceof Error ? e.message : "Erro"); } finally { setBuscando(false); }
+      // Pergunta de verdade (3+ palavras) que o catálogo não respondeu: vai para a IA automaticamente.
+      if (iaNuvem && !j.dados && !j.semPermissao && texto.split(/\s+/).length >= 3) void perguntarIA(texto, id);
+    } catch (e) { if (id === seq.current) setErro(e instanceof Error ? e.message : "Erro"); } finally { if (id === seq.current) setBuscando(false); }
   }
 
   return (
@@ -76,7 +107,7 @@ export default function Ajudante({ pathname, permissions, acimaDoPdf }: { pathna
             <header className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
               <div>
                 <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900"><Sparkles size={18} className="text-blue-600" />Ajudante</h2>
-                <p className="text-xs text-slate-500">Onde fica cada coisa, o que significa cada número e como fazer. Não vê dados de pacientes.</p>
+                <p className="text-xs text-slate-500">Onde fica cada coisa, o que significa cada número, como fazer e números da clínica (exames, repasse, movimento, equipe){iaNuvem ? ", com IA para perguntas livres sobre a gestão" : ""}. Nunca mostra dados de pacientes.</p>
               </div>
               <button onClick={() => setAberto(false)} aria-label="Fechar" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
             </header>
@@ -96,17 +127,75 @@ export default function Ajudante({ pathname, permissions, acimaDoPdf }: { pathna
               {buscando && <p className="text-sm text-slate-400">Procurando…</p>}
               {resposta && !buscando && (
                 <>
-                  {!resposta.encontrou && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{resposta.resultados.length ? "Não achei uma resposta certeira. Talvez seja um destes:" : "Não encontrei nada sobre isso. Tente com outras palavras (ex.: o nome da tela ou do indicador)."}</p>}
-                  {resposta.resultados.map((r, i) => <Cartao key={r.id} r={r} destaque={i === 0 && resposta.encontrou} pode={pode(r.permissao)} atual={r.href === pathname} onAbrir={() => setAberto(false)} />)}
+                  {ia && <CartaoIA ia={ia} pode={pode} pathname={pathname} onAbrir={() => setAberto(false)} />}
+                  {iaNuvem && !ia && <button type="button" onClick={() => void perguntarIA(pergunta.trim(), seq.current)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-100"><Bot size={15} />Perguntar à IA</button>}
+                  {ia?.resposta && (resposta.dados || resposta.resultados.length > 0) && <p className="pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">Também encontrei</p>}
+                  {resposta.dados && <CartaoDados d={resposta.dados} pode={pode} atual={resposta.dados.href === pathname} onAbrir={() => setAberto(false)} />}
+                  {resposta.semPermissao && <p className="flex items-start gap-2 rounded-xl bg-slate-100 p-3 text-sm text-slate-600"><Lock size={15} className="mt-0.5 shrink-0" />Essa pergunta envolve números que o seu usuário não tem permissão de ver. Peça a liberação a quem administra os usuários.</p>}
+                  {resposta.erroDados && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{resposta.erroDados}</p>}
+                  {resposta.dados && resposta.resultados.length > 0 && <p className="pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">Veja também</p>}
+                  {!resposta.dados && !resposta.encontrou && !ia && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{resposta.resultados.length ? "Não achei uma resposta certeira. Talvez seja um destes:" : "Não encontrei nada sobre isso. Tente com outras palavras (ex.: o nome da tela ou do indicador)."}</p>}
+                  {(resposta.dados ? resposta.resultados.slice(0, 2) : resposta.resultados).map((r, i) => <Cartao key={r.id} r={r} destaque={!resposta.dados && i === 0 && resposta.encontrou} pode={pode(r.permissao)} atual={r.href === pathname} onAbrir={() => setAberto(false)} />)}
                 </>
               )}
               {!resposta && !buscando && <SobreTela ajuda={daTela} />}
             </div>
-            {resposta && <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400">{resposta.modo === "significado" ? "Busca por significado (IA local) + palavras." : "Busca por palavras (a IA local ainda está carregando ou está desligada)."}</p>}
+            {resposta && <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400">{resposta.modo === "significado" ? "Busca por significado (IA local) + palavras." : "Busca por palavras (a IA local ainda está carregando ou está desligada)."}{iaNuvem ? " Perguntas livres: IA na nuvem (Cloudflare), sem nomes de pessoas." : ""}</p>}
           </aside>
         </div>
       )}
     </>
+  );
+}
+
+const FMT: Record<Formato, (v: string | number | null) => string> = {
+  texto: v => (v === null ? "—" : String(v)),
+  numero: v => (typeof v === "number" ? Math.round(v).toLocaleString("pt-BR") : v === null ? "—" : String(v)),
+  decimal: v => (typeof v === "number" ? v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : v === null ? "—" : String(v)),
+  reais: v => (typeof v === "number" ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : v === null ? "—" : String(v)),
+};
+
+/** Resposta da IA na nuvem: o texto (com os nomes já recolocados pelo back) e as tabelas das consultas que ela usou. */
+function CartaoIA({ ia, pode, pathname, onAbrir }: { ia: EstadoIA; pode: (p: string | null) => boolean; pathname: string; onAbrir: () => void }) {
+  if (ia.carregando) return <p className="flex items-center gap-2 rounded-2xl border border-violet-200 bg-violet-50/50 p-4 text-sm text-violet-800"><Bot size={16} className="animate-pulse" />A IA está pensando…</p>;
+  if (ia.erro) return <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{ia.erro}</p>;
+  const r = ia.resposta;
+  if (!r) return null;
+  return (
+    <>
+      <article className="rounded-2xl border border-violet-200 bg-violet-50/40 p-4">
+        <span className="flex w-fit items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800"><Bot size={11} />Resposta da IA</span>
+        {r.texto && <p className="mt-2 whitespace-pre-line text-sm text-slate-800">{r.texto}</p>}
+        {r.aviso && <p className="mt-2 text-sm text-amber-800">{r.aviso}</p>}
+        {!r.foraDoEscopo && <p className="mt-2 flex items-start gap-1 text-[11px] text-slate-500"><ShieldCheck size={12} className="mt-0.5 shrink-0" />{r.dados.length ? "Os números vêm das tabelas abaixo, calculadas no nosso servidor. " : "Sem números calculados nesta resposta: confira na tela antes de decidir. "}Nomes de pessoas não são enviados à IA.</p>}
+      </article>
+      {r.dados.map((d, i) => <CartaoDados key={`${d.intencao}-${i}`} d={d} pode={pode} atual={d.href === pathname} onAbrir={onAbrir} />)}
+    </>
+  );
+}
+
+/** Resposta com números (catálogo de perguntas): o que foi entendido, o resumo, a tabela e as observações. */
+function CartaoDados({ d, pode, atual, onAbrir }: { d: Dados; pode: (p: string | null) => boolean; atual: boolean; onAbrir: () => void }) {
+  const [todas, setTodas] = useState(false);
+  const linhas = d.tabela ? (todas ? d.tabela.linhas : d.tabela.linhas.slice(0, 12)) : [];
+  return (
+    <article className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4">
+      <span className="flex w-fit items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800"><Calculator size={11} />Resposta com dados</span>
+      <h3 className="mt-2 font-bold text-slate-900">{d.titulo}</h3>
+      {d.entendi.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{d.entendi.map(e => <span key={e} className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">{e}</span>)}</div>}
+      <p className="mt-2 text-sm font-semibold text-slate-800">{d.resumo}</p>
+      {d.tabela && linhas.length > 0 && (
+        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full text-xs">
+            <thead><tr className="bg-slate-50 text-slate-500">{d.tabela.colunas.map((c, i) => <th key={c} className={`px-2 py-1.5 font-semibold ${d.tabela!.formatos[i] === "texto" ? "text-left" : "text-right"}`}>{c}</th>)}</tr></thead>
+            <tbody>{linhas.map((l, k) => <tr key={k} className="border-t border-slate-100">{l.map((v, i) => <td key={i} className={`px-2 py-1.5 tabular-nums ${d.tabela!.formatos[i] === "texto" ? "text-left" : "text-right"} ${i === 0 ? "font-semibold text-slate-800" : "text-slate-600"}`}>{FMT[d.tabela!.formatos[i]](v)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      )}
+      {d.tabela && d.tabela.linhas.length > 12 && <button onClick={() => setTodas(t => !t)} className="mt-1 text-xs font-semibold text-blue-700">{todas ? "Mostrar menos" : `Mostrar todas (${d.tabela.linhas.length})`}</button>}
+      {d.avisos?.map(a => <p key={a} className="mt-2 flex items-start gap-1 text-[11px] text-slate-500"><Info size={12} className="mt-0.5 shrink-0" />{a}</p>)}
+      {d.href && !atual && pode(null) && <Link href={d.href} onClick={onAbrir} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:underline"><ExternalLink size={14} />Ver na tela</Link>}
+    </article>
   );
 }
 

@@ -153,6 +153,8 @@ async function proxy(request: NextRequest, context: RouteContext) {
   if (pathname.startsWith('/clinux/nps') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('NPS_CONTATOS'))) headers.set('x-nps-contatos', '1');
   // Comercial: gestão altera metas e as visitas de toda a equipe; os demais só as próprias visitas.
   if (pathname.startsWith('/clinux/comercial') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('COMERCIAL_GESTAO'))) headers.set('x-comercial-gestao', '1');
+  // Ajudante: as respostas com numeros dependem das permissoes de quem pergunta (o back confere cada pergunta).
+  if (pathname.startsWith('/clinux/ajuda') && adminSession) headers.set('x-admin-permissoes', adminSession.permissions.filter(p => /^[A-Z_*]{1,40}$/.test(p)).join(','));
   for (const name of ['x-flow-id', 'x-device-id']) { const value = request.headers.get(name); if (value && /^[a-zA-Z0-9_.:-]{1,100}$/.test(value)) headers.set(name, value) }
   const contentType = request.headers.get("content-type");
   const accept = request.headers.get("accept");

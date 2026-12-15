@@ -72,20 +72,16 @@ export const TELAS: TelaGerada[] = [
     "caminho": "Analíticos › Comercial › Médicos solicitantes",
     "paineis": [
       {
-        "titulo": "Pararam de encaminhar",
-        "subtitulo": "Tinham ao menos 1 exame por mês e estão sem encaminhar há mais que o esperado. Ordenados pelo valor mensal que deixou de entrar."
-      },
-      {
-        "titulo": "Em queda",
-        "subtitulo": "Média dos últimos 3 meses abaixo de 70% da média dos 9 anteriores."
-      },
-      {
         "titulo": "Ranking de solicitantes",
         "subtitulo": "Quem mais influencia a produção da clínica no período."
       },
       {
         "titulo": "Todos os solicitantes",
         "subtitulo": "Clique num médico para ver a evolução, as modalidades, os convênios e o contato."
+      },
+      {
+        "titulo": "Novos, crescendo e em queda",
+        "subtitulo": "Compara a média de exames dos últimos 3 meses completos com a dos 9 meses anteriores. Clique num grupo para ver os médicos."
       },
       {
         "titulo": "Visitas do comercial",
@@ -95,8 +91,7 @@ export const TELAS: TelaGerada[] = [
     "kpis": [
       "Médicos que encaminharam",
       "Exames por paciente",
-      "Valor encaminhado",
-      "Novos solicitantes"
+      "Valor encaminhado"
     ]
   },
   {
@@ -240,7 +235,7 @@ export const TELAS: TelaGerada[] = [
       },
       {
         "titulo": "Movimento e espera por horário",
-        "subtitulo": "Barras: pacientes que retiraram senha · Linha: espera média"
+        "subtitulo": null
       },
       {
         "titulo": "Distribuição das esperas",
@@ -256,11 +251,15 @@ export const TELAS: TelaGerada[] = [
       },
       {
         "titulo": "Mapa de calor: dia da semana x horário",
-        "subtitulo": "Espera média em minutos — clique em um quadrado para ver os pacientes"
+        "subtitulo": null
       },
       {
         "titulo": "Maiores esperas do período",
         "subtitulo": "Os 10 pacientes que ficaram mais tempo como “Aguardando”"
+      },
+      {
+        "titulo": "Picos por setor: recepção, agendamento e entrega",
+        "subtitulo": null
       }
     ],
     "kpis": [
