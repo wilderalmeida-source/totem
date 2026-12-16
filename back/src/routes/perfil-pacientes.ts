@@ -6,7 +6,7 @@ import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { realizado } from '../lib/realizado-sql'
 import { opcoes } from './comercial'
 
-// Perfil dos pacientes (Analíticos > Recepção): exames mais realizados, sexo e idade de quem a clínica atende.
+// Perfil epidemiológico (Analíticos > Recepção): exames mais realizados, sexo e idade de quem a clínica atende.
 // Somente leitura e só números agregados: nenhum nome, CPF ou contato de paciente sai daqui.
 //   Exame      = exame realizado (regra única de lib/realizado-sql), atendimento não cancelado, pela data do exame.
 //   Paciente   = conta UMA vez no período, com a idade no PRIMEIRO exame do período (sem dupla contagem).
@@ -116,7 +116,7 @@ export async function perfilPacientesRoutes(fastify: FastifyInstance) {
       return await cache.consultar(chave, 10 * 60_000, Boolean(p.data.atualizar), () => perfil(p.data))
     } catch (err) {
       request.log.error({ err }, 'perfil dos pacientes')
-      return reply.code(500).send({ error: `Erro ao consultar o perfil dos pacientes: ${erro(err)}` })
+      return reply.code(500).send({ error: `Erro ao consultar o perfil epidemiológico: ${erro(err)}` })
     }
   })
 }

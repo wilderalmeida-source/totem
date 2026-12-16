@@ -30,10 +30,14 @@ export type RespostaFinanceiro = {
     abertos: Array<{ cdFornecedor: number | null; cdConta: number; cdCentro: number | null; prazo: string; valor: number; parcelas: number }>
     pagos: PagoFin[]
     recorrentes: string[]
+    diasVencimento?: DiaVencimentoFin[]
   }
   nomes: { fornecedores: Record<number, string>; centros?: Record<number, string> }
   atualizadoEm: string
 };
+
+/** Vencimentos e recebimentos agrupados pelo dia do mês (1 a 31). */
+export type DiaVencimentoFin = { serie: "historico" | "aberto" | "entradas"; dia: number; parcelas: number; valor: number; fornecedores: number };
 
 export type PagoFin = {
   cdFornecedor: number | null; cdConta: number; cdCentro: number | null; forma: string | null; parcelas: number; pago: number; previsto: number
@@ -309,5 +313,61 @@ export function resumoPagar(dados: RespostaFinanceiro) {
     concentracao: { top5: fatia(5), top10: fatia(10), fornecedores: fornecedores.length },
     aberto: { fornecedor: ordenar(abertoPor.fornecedor), categoria: ordenar(abertoPor.categoria), conta: ordenar(abertoPor.conta), centro: ordenar(abertoPor.centro) },
     pagoPor: { fornecedor: ordenar(pagoPor.fornecedor), categoria: ordenar(pagoPor.categoria), conta: ordenar(pagoPor.conta), centro: ordenar(pagoPor.centro), forma: ordenar(pagoPor.forma) },
+  };
+}
+
+// ---------- Dia do mês dos vencimentos ----------
+
+/** Em quantos dos últimos 12 meses (até hoje) existe o dia `dia` (29, 30 e 31 não existem em todo mês). */
+export function mesesComDia(dia: number, hoje = new Date()): number {
+  let n = 0;
+  for (let i = 0; i < 12; i++) {
+    const ano = hoje.getFullYear(), mes = hoje.getMonth() - i;
+    if (new Date(ano, mes + 1, 0).getDate() >= dia) n++;
+  }
+  return n;
+}
+
+export type LinhaDiaVencimento = {
+  dia: number;
+  historico: { parcelas: number; valor: number; fornecedores: number; porMes: number; valorPorMes: number };
+  aberto: { parcelas: number; valor: number };
+  entradasPorMes: number;
+};
+
+/**
+ * Contas a pagar por dia do mês de vencimento. "historico" (últimos 12 meses) mostra o hábito, com média por mês
+ * em que o dia existe; "aberto" é o que já está agendado de hoje em diante. Dias livres = 1 a 28 (existem em todo mês)
+ * com menos contas no histórico.
+ */
+export function vencimentosPorDia(linhas: DiaVencimentoFin[], hoje = new Date()) {
+  const dias: LinhaDiaVencimento[] = Array.from({ length: 31 }, (_, i) => ({
+    dia: i + 1,
+    historico: { parcelas: 0, valor: 0, fornecedores: 0, porMes: 0, valorPorMes: 0 },
+    aberto: { parcelas: 0, valor: 0 },
+    entradasPorMes: 0,
+  }));
+  for (const l of linhas) {
+    const d = dias[l.dia - 1];
+    if (!d) continue;
+    if (l.serie === "historico") { d.historico.parcelas += l.parcelas; d.historico.valor += l.valor; d.historico.fornecedores += l.fornecedores; }
+    else if (l.serie === "aberto") { d.aberto.parcelas += l.parcelas; d.aberto.valor += l.valor; }
+    else d.entradasPorMes += l.valor;
+  }
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  for (const d of dias) {
+    const meses = mesesComDia(d.dia, hoje) || 1;
+    d.historico.porMes = r1(d.historico.parcelas / meses);
+    d.historico.valorPorMes = d.historico.valor / meses;
+    d.entradasPorMes = d.entradasPorMes / meses;
+  }
+  const totalHistorico = dias.reduce((s, d) => s + d.historico.parcelas, 0);
+  const totalAberto = dias.reduce((s, d) => s + d.aberto.parcelas, 0);
+  const porContas = (a: LinhaDiaVencimento, b: LinhaDiaVencimento) => b.historico.porMes - a.historico.porMes || b.historico.valor - a.historico.valor || a.dia - b.dia;
+  const carregados = totalHistorico ? [...dias].filter(d => d.historico.parcelas > 0).sort(porContas).slice(0, 3) : [];
+  const livres = totalHistorico ? dias.slice(0, 28).sort((a, b) => a.historico.porMes - b.historico.porMes || a.historico.valor - b.historico.valor || a.dia - b.dia).slice(0, 3) : [];
+  return {
+    dias, totalHistorico, totalAberto, carregados, livres,
+    participacao: (d: LinhaDiaVencimento) => (totalHistorico ? r1((d.historico.parcelas / totalHistorico) * 100) : 0),
   };
 }

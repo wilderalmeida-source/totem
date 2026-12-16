@@ -64,14 +64,14 @@ export default function PerfilPacientes() {
 
   return (
     <main className="p-4 md:p-8">
-      <AvisoCarregando ativo={carregando} mensagem="Carregando o perfil dos pacientes…" />
+      <AvisoCarregando ativo={carregando} mensagem="Carregando o perfil epidemiológico…" />
       <div className="mx-auto max-w-[1400px] space-y-6 pb-24">
         <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="flex items-center gap-4">
             <span className="system-icon flex h-14 w-14 items-center justify-center rounded-2xl"><Users size={28} /></span>
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600">Analíticos · Recepção</p>
-              <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Perfil dos pacientes</h1>
+              <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Perfil epidemiológico</h1>
               <p className="text-sm text-slate-500">Quais exames mais fazemos, qual sexo e qual idade mais nos procuram. Clique num sexo ou numa faixa de idade para ver os exames desse público.</p>
             </div>
           </div>

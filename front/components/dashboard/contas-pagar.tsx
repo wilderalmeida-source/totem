@@ -11,6 +11,7 @@ import { RankingBarras, type ItemRanking } from "@/components/dashboard/diretori
 import { formatarReais } from "@/lib/diretoria";
 import { resumoPagar, type RespostaFinanceiro } from "@/lib/financeiro";
 import { ContasDoDia, DetalheTitulos, type Dimensao } from "@/components/financeiro/titulos-pagar";
+import { VencimentosPorDia } from "@/components/financeiro/vencimentos-dia";
 
 const R = (n: number) => formatarReais(n, true);
 const fmtP = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
@@ -68,6 +69,10 @@ export function ContasPagar({ dados }: { dados: RespostaFinanceiro }) {
           ))}
         </div>
       </Painel>
+
+      {dados.pagar.diasVencimento
+        ? <VencimentosPorDia linhas={dados.pagar.diasVencimento} />
+        : <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">Para ver o dia do mês dos vencimentos, publique a imagem nova do back.</p>}
 
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

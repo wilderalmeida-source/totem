@@ -401,12 +401,12 @@ export const TELAS: TelaGerada[] = [
   },
   {
     "href": "/dashboard/perfil",
-    "menu": "Perfil dos pacientes",
-    "titulo": "Perfil dos pacientes",
+    "menu": "Perfil epidemiológico",
+    "titulo": "Perfil epidemiológico",
     "descricao": "Exames mais realizados, sexo e idade dos pacientes atendidos (pirâmide etária), com filtro por modalidade e convênio.",
     "permissao": "DASHBOARD",
     "area": "analiticos",
-    "caminho": "Analíticos › Recepção › Perfil dos pacientes",
+    "caminho": "Analíticos › Recepção › Perfil epidemiológico",
     "paineis": [
       {
         "titulo": "Sexo dos pacientes",
@@ -553,7 +553,7 @@ export const TELAS: TelaGerada[] = [
       },
       {
         "titulo": "Evolução das pendências",
-        "subtitulo": "Produção de convênio ainda sem fatura no fim de cada mês (exames de até 1 ano)."
+        "subtitulo": "Toda a clínica, independentemente dos filtros. Exames de até um ano ainda sem fatura no fim de cada mês."
       },
       {
         "titulo": "Pendências por data de realização",
@@ -565,7 +565,8 @@ export const TELAS: TelaGerada[] = [
       "Valor faturável pendente",
       "Pendentes há quanto tempo",
       "Tempo médio até faturar",
-      "Sem guia"
+      "Sem guia",
+      "Com motivo informado"
     ]
   },
   {
@@ -1487,6 +1488,17 @@ export const TELAS: TelaGerada[] = [
     "permissao": "STATUS",
     "area": "totem",
     "caminho": "Totem › Status",
+    "paineis": [],
+    "kpis": []
+  },
+  {
+    "href": "/monitoramento",
+    "menu": "Monitoramento",
+    "titulo": "Monitoramento",
+    "descricao": "Acompanhe o tempo de resposta, as conexões e as filas do sistema.",
+    "permissao": "LOGS",
+    "area": "totem",
+    "caminho": "Totem › Monitoramento",
     "paineis": [],
     "kpis": []
   },

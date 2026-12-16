@@ -129,3 +129,34 @@ test('contas a pagar: aberto por prazo, pagos, recorrência, juros, desconto e c
   assert.equal(r.concentracao.top5, 100);
   assert.equal(r.pagoPor.categoria[0].chave, 'PESSOAL');
 });
+
+test('vencimentosPorDia: média por mês, dias carregados e dias livres (1 a 28)', () => {
+  const { vencimentosPorDia, mesesComDia } = load();
+  const hoje = new Date(2026, 11, 16); // 16/12/2026: últimos 12 meses = jan a dez/2026
+  assert.equal(mesesComDia(10, hoje), 12);
+  assert.equal(mesesComDia(29, hoje), 11); // fevereiro/2026 tem 28 dias
+  assert.equal(mesesComDia(31, hoje), 7);
+  const linhas = [
+    { serie: 'historico', dia: 10, parcelas: 60, valor: 120000, fornecedores: 9 },
+    { serie: 'historico', dia: 5, parcelas: 24, valor: 30000, fornecedores: 4 },
+    { serie: 'historico', dia: 31, parcelas: 14, valor: 7000, fornecedores: 2 },
+    { serie: 'historico', dia: 20, parcelas: 2, valor: 500, fornecedores: 1 },
+    { serie: 'aberto', dia: 10, parcelas: 6, valor: 9000, fornecedores: 5 },
+    { serie: 'entradas', dia: 10, parcelas: 40, valor: 240000, fornecedores: 0 },
+    { serie: 'historico', dia: 40, parcelas: 1, valor: 1, fornecedores: 1 }, // dia inválido: ignorado
+  ];
+  const v = vencimentosPorDia(linhas, hoje);
+  assert.equal(v.dias.length, 31);
+  assert.equal(v.totalHistorico, 100);
+  assert.equal(v.totalAberto, 6);
+  const d10 = v.dias[9];
+  assert.equal(d10.historico.porMes, 5);
+  assert.equal(d10.historico.valorPorMes, 10000);
+  assert.equal(d10.aberto.parcelas, 6);
+  assert.equal(d10.entradasPorMes, 20000);
+  assert.equal(v.participacao(d10), 60);
+  assert.equal(v.dias[30].historico.porMes, 2); // 14 contas em 7 meses com dia 31
+  assert.deepEqual(JSON.parse(JSON.stringify(v.carregados.map(d => d.dia))), [10, 5, 31]);
+  assert.deepEqual(JSON.parse(JSON.stringify(v.livres.map(d => d.dia))), [1, 2, 3]); // dias sem nenhuma conta, entre 1 e 28
+  assert.equal(vencimentosPorDia([], hoje).carregados.length, 0);
+});

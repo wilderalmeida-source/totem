@@ -31,7 +31,7 @@ export const SINONIMOS: Record<string, string[]> = {
   '/laudos': ['laudo', 'laudo atrasado', 'tempo de laudo', 'médico que mais lauda', 'revisão de laudo', 'retificação', 'reconvocação', 'reconvocações', 'paciente chamado de volta', 'repetir exame'],
   '/maquinas': ['máquina parada', 'atraso da agenda', 'fora de ordem', 'ocupação da máquina', 'sala ociosa'],
   '/nps': ['NPS', 'satisfação', 'avaliação', 'google', 'reclamação', 'promotores', 'detratores', 'pesquisa'],
-  '/dashboard/perfil': ['perfil dos pacientes', 'exames mais realizados', 'exame mais feito', 'sexo dos pacientes', 'mais homens ou mulheres', 'idade dos pacientes', 'faixa etária', 'pirâmide etária', 'público da clínica'], 
+  '/dashboard/perfil': ['perfil epidemiológico', 'epidemiologia', 'perfil dos pacientes', 'exames mais realizados', 'exame mais feito', 'sexo dos pacientes', 'mais homens ou mulheres', 'idade dos pacientes', 'faixa etária', 'pirâmide etária', 'público da clínica'], 
   '/comercial/solicitantes': ['médico solicitante', 'quem encaminha', 'encaminhamento', 'parou de encaminhar', 'médico em queda', 'ranking de médicos', 'contato do médico', 'médicos novos', 'novo solicitante', 'médico crescendo', 'crescendo nos envios', 'declínio nos envios', 'médico em declínio', 'tendência dos médicos'],
   '/comercial/metas': ['meta', 'metas de exames', 'ritmo', 'projeção do mês', 'bater a meta'],
   '/comercial/visitas': ['visita', 'agendar visita', 'agenda do comercial', 'visita a instituição', 'hospital', 'clínica parceira'],

@@ -39,7 +39,7 @@ const faixa = Prisma.sql`CASE
   ELSE 'a91' END`
 
 async function calcular(inicio: string, fim: string) {
-  const [contas, bancos, fluxo, fin, abertos, recebidos, atrasos, receita90, conciliacao, pagarAbertos, pagos, recorrentes] = await Promise.all([
+  const [contas, bancos, fluxo, fin, abertos, recebidos, atrasos, receita90, conciliacao, pagarAbertos, pagos, recorrentes, diasVenc] = await Promise.all([
     prisma.$queryRaw<Array<{ cd_conta: number; conta: string | null; grupo: string | null; despesa: boolean | null; linha: string | null; variavel: boolean | null }>>`
       SELECT c.cd_conta, TRIM(c.ds_conta) AS conta, TRIM(g.ds_grupo) AS grupo, g.sn_despesa AS despesa,
              TRIM(r.ds_resultado) AS linha, c.sn_variavel AS variavel
@@ -200,6 +200,30 @@ async function calcular(inicio: string, fim: string) {
       WHERE g.sn_despesa IS TRUE AND p.dt_realizacao > ${fim}::date - 183 AND p.dt_realizacao <= ${fim}::date AND ${semAjuste}
       GROUP BY 1, 2
       HAVING COUNT(DISTINCT to_char(p.dt_realizacao, 'YYYY-MM')) >= 3`,
+
+    // Dia do mês dos vencimentos (para escolher o vencimento de contas novas), independente do período escolhido:
+    //   historico = contas a pagar que venceram nos últimos 12 meses (pagas ou não): o hábito de vencimento;
+    //   aberto    = contas a pagar ainda em aberto que vencem de hoje em diante: o que já está agendado;
+    //   entradas  = receitas recebidas nos últimos 12 meses, pelo dia do recebimento.
+    prisma.$queryRaw<Array<{ serie: string; dia: number; parcelas: bigint; valor: number; fornecedores: bigint }>>`
+      SELECT 'historico' AS serie, EXTRACT(DAY FROM p.dt_vencimento)::int AS dia, COUNT(*) AS parcelas,
+             SUM(COALESCE(p.nr_previsto, 0)) AS valor, COUNT(DISTINCT l.cd_fornecedor) AS fornecedores
+      FROM ${parcelas}
+      WHERE g.sn_despesa IS TRUE AND p.dt_vencimento > current_date - 365 AND p.dt_vencimento <= current_date
+        AND COALESCE(p.nr_previsto, 0) <> 0 AND ${semAjuste}
+      GROUP BY 2
+      UNION ALL
+      SELECT 'aberto', EXTRACT(DAY FROM p.dt_vencimento)::int, COUNT(*), SUM(COALESCE(p.nr_previsto, 0)), COUNT(DISTINCT l.cd_fornecedor)
+      FROM ${parcelas}
+      WHERE g.sn_despesa IS TRUE AND p.dt_realizacao IS NULL AND p.dt_vencimento >= current_date
+        AND COALESCE(p.nr_previsto, 0) <> 0 AND ${semAjuste}
+      GROUP BY 2
+      UNION ALL
+      SELECT 'entradas', EXTRACT(DAY FROM p.dt_realizacao)::int, COUNT(*), SUM(COALESCE(p.nr_realizado, 0)), 0
+      FROM ${parcelas}
+      WHERE g.sn_despesa IS NOT TRUE AND p.dt_realizacao > current_date - 365 AND p.dt_realizacao <= current_date
+        AND COALESCE(p.nr_realizado, 0) <> 0 AND ${semAjuste}
+      GROUP BY 2`,
   ])
 
   const unicos = (l: Array<number | null>) => [...new Set(l.filter((x): x is number => x !== null))]
@@ -246,6 +270,7 @@ async function calcular(inicio: string, fim: string) {
         vencidoAntes: num(r.vencido_antes),
       })),
       recorrentes: recorrentes.map(r => `${id(r.cd_fornecedor) ?? '-'}|${Number(r.cd_conta)}`),
+      diasVencimento: diasVenc.map(d => ({ serie: d.serie as 'historico' | 'aberto' | 'entradas', dia: Number(d.dia), parcelas: num(d.parcelas), valor: num(d.valor), fornecedores: num(d.fornecedores) })),
     },
     nomes: {
       fornecedores: Object.fromEntries(nomes.map(n => [Number(n.id), n.nome ?? `Código ${n.id}`])),
