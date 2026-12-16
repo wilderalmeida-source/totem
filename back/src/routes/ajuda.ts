@@ -2,7 +2,6 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { ajudaDaTela, carregarModelo, obterIndice, perguntar, statusModelo } from '../lib/ajuda'
 import { responderComDados } from '../lib/ajuda-dados/intencoes'
-import { diagnosticoVales } from '../lib/ajuda-dados/consultas'
 import { configIA } from '../lib/ia/cloudflare'
 import { iaDisponivel, reservarUso, responderComIA } from '../lib/ia/orquestrador'
 
@@ -55,13 +54,5 @@ export async function ajudaRoutes(fastify: FastifyInstance) {
     // Só metadados no log (sem pergunta, resposta ou nomes).
     request.log.info({ ia: { modelo: configIA().modelo, ferramentas: r.ferramentas, foraDoEscopo: !!r.foraDoEscopo, falhou: !!r.aviso } }, 'ajudante IA')
     return r
-  })
-
-  // Diagnóstico para descobrir como os vales dos médicos são lançados (contas a pagar dos fornecedores dos médicos).
-  fastify.get('/clinux/ajuda/diagnostico-vales', async (request, reply) => {
-    const p = permissoes(request.headers)
-    if (!p.includes('*') && !p.includes('REPASSE') && !p.includes('FINANCEIRO')) return reply.code(403).send({ error: 'Acesso não permitido.' })
-    const rows = await diagnosticoVales(180)
-    return { contas: rows.map(r => ({ conta: r.conta, grupo: r.grupo, lancamentos: Number(r.lancamentos), valor: Number(r.valor ?? 0), comVale: Number(r.com_vale), exemplo: r.exemplo })) }
   })
 }

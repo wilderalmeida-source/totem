@@ -1,4 +1,4 @@
-import { prisma } from '../../../config/prismaDB'
+import { prisma } from '../../../config/prismaAnalitico'
 import { Prisma } from '../../../prisma/app/generated/prisma/client'
 import { realizado } from '../realizado-sql'
 import type { Opcao, Periodo, Turno } from './parametros'
@@ -88,37 +88,6 @@ export async function repassePorMedico(p: Periodo, medico?: number | null) {
     porMed.set(g.medico, g)
   }
   return [...porMed.values()].map(g => ({ ...g, calculado: Math.round(g.calculado * 100) / 100, previsao: Math.round(g.previsao * 100) / 100 }))
-}
-
-/**
- * POSSÍVEIS vales: pagamentos ao fornecedor ligado ao cadastro do médico, no período, cuja conta ou histórico
- * cita VALE ou ADIANT. Ainda não confirmado como a clínica registra os vales: a resposta avisa.
- */
-export async function possiveisVales(p: Periodo, medicos: number[]) {
-  if (!medicos.length) return new Map<number, number>()
-  const rows = await prisma.$queryRaw<Array<{ medico: number; valor: number }>>`
-    SELECT m.cd_medico AS medico, SUM(COALESCE(pg.nr_realizado, pg.nr_previsto, 0)) AS valor
-    FROM medicos m JOIN lancamentos l ON l.cd_fornecedor = m.cd_fornecedor
-    JOIN pagamentos pg ON pg.cd_lancamento = l.cd_lancamento LEFT JOIN contas c ON c.cd_conta = l.cd_conta
-    WHERE m.cd_medico = ANY(${medicos}::int[]) AND m.cd_fornecedor IS NOT NULL
-      AND COALESCE(pg.dt_realizacao, pg.dt_vencimento) BETWEEN ${p.inicio}::date AND ${p.fim}::date
-      AND (upper(COALESCE(c.ds_conta, '')) ~ '(VALE|ADIANT)' OR upper(COALESCE(l.ds_historico, '')) ~ '(^|[^A-Z])(VALE|ADIANT)')
-    GROUP BY 1`
-  return new Map(rows.map(r => [Number(r.medico), n(r.valor)]))
-}
-
-/** Diagnóstico (para descobrir como os vales são lançados): pagamentos aos fornecedores dos médicos por conta. */
-export async function diagnosticoVales(dias = 180) {
-  return prisma.$queryRaw<Array<{ conta: string | null; grupo: string | null; lancamentos: bigint; valor: number; com_vale: bigint; exemplo: string | null }>>`
-    SELECT TRIM(c.ds_conta) AS conta, TRIM(g.ds_grupo) AS grupo, COUNT(DISTINCT l.cd_lancamento) AS lancamentos,
-           SUM(COALESCE(pg.nr_realizado, pg.nr_previsto, 0)) AS valor,
-           COUNT(DISTINCT l.cd_lancamento) FILTER (WHERE upper(COALESCE(l.ds_historico, '')) ~ '(^|[^A-Z])(VALE|ADIANT)') AS com_vale,
-           LEFT(MIN(TRIM(l.ds_historico)), 80) AS exemplo
-    FROM medicos m JOIN lancamentos l ON l.cd_fornecedor = m.cd_fornecedor
-    JOIN pagamentos pg ON pg.cd_lancamento = l.cd_lancamento
-    LEFT JOIN contas c ON c.cd_conta = l.cd_conta LEFT JOIN contas_grupos g ON g.cd_grupo = c.cd_grupo
-    WHERE m.cd_fornecedor IS NOT NULL AND COALESCE(pg.dt_realizacao, pg.dt_vencimento) >= current_date - ${dias}::int
-    GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 60`
 }
 
 // ---------------- 3 e 4. Dia da semana e horário ----------------

@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { lerConfigAnalise } from '../lib/config-analises'
 import { realizado } from '../lib/realizado-sql'
@@ -107,7 +108,7 @@ async function solicitantes(f: Filtros) {
   }
 }
 
-async function opcoes() {
+export async function opcoes() {
   const [conv, mod] = await Promise.all([
     prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`
       SELECT DISTINCT fo.cd_fornecedor AS id, TRIM(fo.ds_fornecedor) AS nome FROM planos pl JOIN fornecedores fo ON fo.cd_fornecedor = pl.cd_fornecedor ORDER BY 2`,
@@ -117,14 +118,9 @@ async function opcoes() {
   return { convenios: l(conv), modalidades: l(mod) }
 }
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
+const cache = cacheAnalitico(20)
 async function comCache<T>(chave: string, atualizar: boolean, calc: () => Promise<T>) {
-  const g = cache.get(chave)
-  if (!atualizar && g && g.expira > Date.now()) return g.valor as T
-  const valor = await calc()
-  cache.delete(chave); cache.set(chave, { expira: Date.now() + 15 * 60_000, valor })
-  while (cache.size > 20) cache.delete(cache.keys().next().value as string)
-  return valor
+  return cache.consultar(chave, 15 * 60_000, atualizar, calc)
 }
 
 export async function comercialRoutes(fastify: FastifyInstance) {

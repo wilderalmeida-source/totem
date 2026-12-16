@@ -1,0 +1,46 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { cacheAnalitico, metricasCache } = require('../src/lib/cache-analitico')
+const { medir, desempenho, sonda } = require('../src/lib/monitoramento')
+
+test('compartilha chamadas idênticas inclusive atualização, separa filtros e tenta novamente em erro', async () => {
+  const cache = cacheAnalitico(2)
+  let n = 0
+  const ler = (k, atualizar = false) => cache.consultar(k, 60000, atualizar, async () => ++n)
+  assert.deepEqual(await Promise.all([ler('a'), ler('a'), ler('b')]), [1,1,2])
+  assert.deepEqual(await Promise.all([ler('a', true), ler('a', true), ler('a')]), [3,3,3])
+  assert.equal(await ler('a'), 3)
+  await assert.rejects(cache.consultar('c', 1000, false, async () => { throw Error('erro') }))
+  assert.equal(await ler('c'), 4)
+  assert.equal(metricasCache().emCurso, 0)
+  assert.equal(metricasCache().compartilhadas, 3)
+  assert.equal(await ler('b'), 5)
+})
+test('invalidação durante o cálculo não restaura o valor antigo', async () => {
+  const cache = cacheAnalitico(2)
+  let fim
+  const anterior = cache.consultar('a', 60000, false, () => new Promise(resolve => { fim = resolve }))
+  await Promise.resolve()
+  cache.clear()
+  assert.equal(await cache.consultar('a', 60000, false, async () => 2), 2)
+  fim(1)
+  await anterior
+  assert.equal(await cache.consultar('a', 60000, false, async () => 3), 2)
+})
+test('monitoramento mantém janela e amostras limitadas, reaproveita sondagens', async () => {
+  for (let i = 1; i <= 510; i++) medir('/clinux/pacientes', i, i === 510 ? 500 : 200)
+  medir('/clinux/audit/monitoramento', 600, 200)
+  const rotas = desempenho()
+  assert.equal(rotas.length, 1)
+  assert.equal(rotas[0].amostras, 500)
+  assert.equal(rotas[0].p50, 261)
+  assert.equal(rotas[0].p95, 485)
+  assert.equal(rotas[0].falhas, 1)
+  assert.deepEqual(desempenho(Date.now() + 301000), [])
+  let n = 0
+  const ler = sonda(async () => n++)
+  await Promise.all([ler(), ler()])
+  await ler()
+  assert.equal(n, 1)
+  assert.equal(await sonda(async () => { throw Error() })(), null)
+})

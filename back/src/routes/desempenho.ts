@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { norm } from './dashboard'
 import { lerConfigAnalise, type ConfigAnalise } from '../lib/config-analises'

@@ -105,7 +105,7 @@ export function calcularEspera(
     ? Array.from({ length: horas[horas.length - 1] - horas[0] + 1 }, (_, i) => {
       const hora = horas[0] + i
       const r = resumo(porHoraMapa.get(hora) ?? [], metaMinutos)
-      return { hora: `${String(hora).padStart(2, '0')}h`, total: r.total, mediaDia: diasComMovimento ? arred(r.total / diasComMovimento) : 0, media: r.media, p90: r.p90 }
+      return { hora: `${String(hora).padStart(2, '0')}h`, total: r.total, mediaDia: diasComMovimento ? arred(r.total / diasComMovimento) : 0, media: r.media, mediana: r.mediana, p90: r.p90 }
     })
     : []
 

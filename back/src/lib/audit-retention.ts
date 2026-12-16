@@ -1,23 +1,16 @@
 import { PrismaLog } from '../../config/prismalog'
 import { recordAudit } from './persistent-audit'
 
-export function retentionDays(value: string | undefined): number | null {
-  if (value === undefined || value === '') return 15
-  if (value === '0') return null
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 3650) {
-    throw new Error('AUDIT_RETENTION_DAYS deve ser inteiro entre 1 e 3650, ou 0 para desativar')
-  }
-  return Number(value)
-}
+import { consultarPrivacidade } from './privacidade'
 
 export function startAuditRetention() {
-  const days = retentionDays(process.env.AUDIT_RETENTION_DAYS)
-  if (days === null) return () => {}
   let running = false
   const clean = async () => {
     if (running) return
     running = true
     try {
+      const { logsRetencaoDias: days } = await consultarPrivacidade()
+      if (days === 0) return
       const cutoff = new Date(Date.now() - days * 86400000)
       // Bounded batch, restricted to the logs database. Never lock clinical tables.
       const removed = await PrismaLog.$executeRaw`

@@ -18,8 +18,8 @@ async function setup(t, rows, volume, minimoExames = 10) {
     if (sql.includes('GROUP BY 1, 2')) return volume;
     if (sql.includes('FROM pacientes')) return [{ id: 5, nome: 'JOSE CARLOS MOREIRA DOS SANTOS' }];
     return []; } };
-  const cfg = { modalidadesExcluidas: [], medicosExcluidos: [], conveniosExcluidos: [], procedimentosExcluidos: [], procedimentosRevisao: [], procedimentosRetificacao: [], minimoExames };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { exports, require: n => n === '../../config/prismaDB' ? { prisma } : n === '../lib/config-analises' ? { lerConfigAnalise: async () => cfg } : realRequire(n) });
+  const cfg = { modalidadesExcluidas: [], medicosExcluidos: [], conveniosExcluidos: [], procedimentosExcluidos: [], procedimentosRevisao: [], procedimentosRetificacao: [], conveniosReconvocacao: [], minimoExames };
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { exports, require: n => n === '../../config/prismaAnalitico' ? { prisma } : n === '../lib/config-analises' ? { lerConfigAnalise: async () => cfg } : realRequire(n) });
   const app = Fastify(); t.after(() => app.close()); await app.register(exports.laudosRoutes);
   const res = await app.inject('/clinux/dashboard/laudos?inicio=2026-08-26&fim=2026-11-23');
   return { body: res.json(), sqls };

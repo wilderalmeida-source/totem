@@ -31,7 +31,7 @@ test('totais: ocupacao sobre vagas e comparecimento so com dias encerrados', () 
   assert.equal(p.totais.aguardando, 1);
   assert.equal(p.totais.encaixes, 1);
   assert.equal(p.totais.vagas, 10);
-  assert.equal(p.totais.ocupacao, 50);
+  assert.equal(p.totais.ocupacao, 40); // (5 agendados - 1 encaixe) / 10 vagas: encaixe nao ocupa vaga
   assert.equal(p.totais.comparecimento, 75);
   assert.equal(p.totais.pacientes, 3);
   assert.equal(p.totais.valor, 300);
@@ -63,4 +63,14 @@ test('antecedencia: faixas e comparecimento por faixa', () => {
   assert.equal(f.mesmo_dia.comparecimento, 50);
   assert.equal(f.mais_30.agendados, 1);
   assert.equal(p.totais.antecedenciaMedia, 13.3);
+});
+
+test('agenda futura: encaixe entra nos agendados mas nao consome vaga livre', () => {
+  const linhas = [l({ data: HOJE, compareceu: false }), l({ data: HOJE, compareceu: false, encaixe: true, paciente: 9 })];
+  const vagas = [{ data: HOJE, sala: 1, modalidade: 10, medico: 100, vagas: 3 }];
+  const [d] = agendaFutura(linhas, vagas, HOJE, {});
+  assert.equal(d.agendados, 2);
+  assert.equal(d.encaixes, 1);
+  assert.equal(d.livres, 2);
+  assert.equal(d.ocupacao, 33.3);
 });

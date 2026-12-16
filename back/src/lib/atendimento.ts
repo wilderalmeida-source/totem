@@ -5,9 +5,10 @@
 //   Falta       = agendado para um dia que já passou e o paciente não compareceu.
 //   Aguardando  = agendado para hoje e o paciente ainda não chegou (não conta como falta nem como comparecimento).
 //   Futuro      = agendado para depois de hoje.
-//   Encaixe     = atendimento marcado como extra no Clinux (sn_extra).
+//   Encaixe     = atendimento sem horário da grade (atendimentos.cd_horario nulo) ou marcado como extra (sn_extra).
+//                 O Clinux não tem tabela própria de agendamento: o encaixe é o atendimento que não ocupa uma vaga.
 //   Vagas       = linhas da grade de horários (cada uma é uma vaga), como na tela de metas do comercial.
-//   Ocupação    = agendados ÷ vagas (pode passar de 100% com encaixes).
+//   Ocupação    = agendados na grade (sem os encaixes) ÷ vagas. Livres = vagas − agendados na grade.
 //   Comparecimento = compareceram ÷ (compareceram + faltas): só dias encerrados, para não punir a agenda futura.
 
 export type LinhaAtendimento = {
@@ -52,7 +53,7 @@ function fechar(c: ReturnType<typeof zero>, semVagas: boolean): Contagem {
   const vagas = semVagas ? null : c.vagas
   return {
     ...c, vagas, valor: Math.round(c.valor * 100) / 100,
-    ocupacao: vagas ? pct(c.agendados, vagas) : null,
+    ocupacao: vagas ? pct(c.agendados - c.encaixes, vagas) : null,
     comparecimento: pct(c.compareceram, c.compareceram + c.faltas),
     faltasPct: pct(c.faltas, c.compareceram + c.faltas),
   }
@@ -120,5 +121,5 @@ export function painelAtendimento(linhasTodas: LinhaAtendimento[], vagasTodas: L
 export function agendaFutura(linhas: LinhaAtendimento[], vagas: LinhaVaga[], hoje: string, f: FiltroAtendimento) {
   return agrupar(filtrarLinhas(linhas, f).filter(l => l.data >= hoje), f.convenio ? null : filtrarVagas(vagas, f).filter(v => v.data >= hoje), hoje, l => l.data, v => v.data)
     .sort((a, b) => String(a.chave).localeCompare(String(b.chave)))
-    .map(g => ({ dia: String(g.chave), vagas: g.vagas, agendados: g.agendados, encaixes: g.encaixes, ocupacao: g.ocupacao, livres: g.vagas === null ? null : Math.max(0, g.vagas - g.agendados) }))
+    .map(g => ({ dia: String(g.chave), vagas: g.vagas, agendados: g.agendados, encaixes: g.encaixes, ocupacao: g.ocupacao, livres: g.vagas === null ? null : Math.max(0, g.vagas - (g.agendados - g.encaixes)) }))
 }

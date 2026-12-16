@@ -11,8 +11,10 @@ const eixoReais = (v: number) => formatarReais(v, true).replace("R$ ", "");
 
 export type ItemRanking = { chave: string; nome: string; valor: number; detalhe?: string; negativo?: boolean };
 
-export function RankingBarras({ itens, formatar = v => formatarReais(v), cor = COR.primaria, limite = 8, vazio = "Sem dados no período." }: {
+export function RankingBarras({ itens, formatar = v => formatarReais(v), cor = COR.primaria, limite = 8, vazio = "Sem dados no período.", onSelecionar, selecionado }: {
   itens: ItemRanking[]; formatar?: (v: number) => string; cor?: string; limite?: number; vazio?: string;
+  /** Quando informado, cada item vira um botão (ex.: abrir a lista de títulos daquele item). */
+  onSelecionar?: (item: ItemRanking) => void; selecionado?: string | null;
 }) {
   const lista = itens.filter(i => i.valor !== 0).slice(0, limite);
   if (!lista.length) return <p className="py-8 text-center text-sm text-slate-400">{vazio}</p>;
@@ -21,6 +23,7 @@ export function RankingBarras({ itens, formatar = v => formatarReais(v), cor = C
     <ol className="space-y-2.5">
       {lista.map((i, n) => (
         <li key={i.chave}>
+          <Clicavel ativo={!!onSelecionar} marcado={selecionado === i.chave} onClick={() => onSelecionar?.(i)} rotulo={`Ver os itens de ${i.nome}`}>
           <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
             <span className="min-w-0 truncate font-semibold text-slate-700" title={i.nome}><span className="mr-1.5 text-xs text-slate-400">{n + 1}.</span>{i.nome}</span>
             <span className="shrink-0 tabular-nums">
@@ -31,9 +34,20 @@ export function RankingBarras({ itens, formatar = v => formatarReais(v), cor = C
           <div className="h-2 overflow-hidden rounded-full bg-slate-100">
             <div className="h-full rounded-full transition-all" style={{ width: `${Math.max(2, (Math.abs(i.valor) / max) * 100)}%`, background: i.valor < 0 || i.negativo ? COR.critico : cor }} />
           </div>
+          </Clicavel>
         </li>
       ))}
     </ol>
+  );
+}
+
+function Clicavel({ ativo, marcado, onClick, rotulo, children }: { ativo: boolean; marcado: boolean; onClick: () => void; rotulo: string; children: React.ReactNode }) {
+  if (!ativo) return <>{children}</>;
+  return (
+    <button type="button" onClick={onClick} aria-label={rotulo} title="Clique para ver os itens"
+      className={`-mx-2 block w-[calc(100%+1rem)] rounded-xl px-2 py-1 text-left transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 ${marcado ? "bg-blue-50" : ""}`}>
+      {children}
+    </button>
   );
 }
 

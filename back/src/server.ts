@@ -1,3 +1,7 @@
+import { medir, indicadores, conexoes, sonda } from './lib/monitoramento'
+import { pool as operacional, prisma as clinux } from '../config/prismaDB'
+import { pool as analitico } from '../config/prismaAnalitico'
+import { pool as logs, PrismaLog } from '../config/prismalog'
 import { auditOutbox } from './lib/persistent-audit'
 import { registerAdminAudit } from './lib/admin-audit'
 import { startAuditRetention } from './lib/audit-retention'
@@ -40,6 +44,7 @@ import { maquinasRoutes } from "./routes/maquinas";
 import { npsRoutes } from "./routes/nps";
 import { diretoriaRoutes } from "./routes/diretoria";
 import { financeiroRoutes } from "./routes/financeiro";
+import { financeiroTitulosRoutes } from "./routes/financeiro-titulos";
 import { financeiroExamesRoutes } from "./routes/financeiro-exames";
 import { dreRoutes } from "./routes/dre";
 import { fluxoCaixaRoutes } from "./routes/fluxo-caixa";
@@ -48,10 +53,10 @@ import { faturamentoAnalisesRoutes } from "./routes/faturamento-analises";
 import { faturamentoControleRoutes } from "./routes/faturamento-controle";
 import { comercialRoutes } from "./routes/comercial";
 import { repasseRoutes } from "./routes/repasse";
+import { perfilPacientesRoutes } from "./routes/perfil-pacientes";
 import { comercialGestaoRoutes } from "./routes/comercial-gestao";
 import { atendimentoDashRoutes } from "./routes/atendimento-dash";
 import { ajudaRoutes } from "./routes/ajuda";
-import { limparLogsAntigos } from "./lib/privacidade";
 import { rodarLembretes } from "./lib/comercial-push";
 
 import { atendimentosTotemRoute } from './routes/atendimentos-totem';
@@ -73,6 +78,7 @@ async function bootstrap() {
       device: auditIdentifier(request.headers['x-device-id']) ?? 'nao_informado' }, done)
   })
   fastify.addHook('onResponse', async (request, reply) => {
+    medir(request.routeOptions.url ?? '', reply.elapsedTime, reply.statusCode)
     if (auditIdentifier(request.headers['x-flow-id']) && !(request.method === 'GET' && request.url.split('?')[0].replace(/\/$/, '') === '/clinux/senhas') && !request.url.startsWith('/clinux/audit') && /^\/clinux\/(pacientes|totem|senhas|voice)/.test(request.url)) {
       flowAudit('resposta_backend', request.url.split('?')[0], { status: reply.statusCode, durationMs: reply.elapsedTime })
     }
@@ -99,6 +105,15 @@ async function bootstrap() {
   fastify.addHook('preHandler', authenticate)
   await licensingRoutes(fastify, licenseManager)
   registerAdminAudit(fastify)
+
+  const tempoClinico = sonda(() => clinux.$queryRaw`SELECT 1`)
+  const tempoLogs = sonda(() => PrismaLog.$queryRaw`SELECT 1`)
+  fastify.get('/clinux/audit/monitoramento', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    const [clinicoMs, logsMs, estado] = await Promise.all([tempoClinico(), tempoLogs(), indicadores()])
+    return { ...estado, clinicoMs, logsMs, auditoria: auditOutbox.resumo(),
+      pools: { operacional: conexoes(operacional), analitico: conexoes(analitico), logs: conexoes(logs) } }
+  })
 
   await fastify.register(painelClinux);
   await fastify.register(fastifyStatic, {
@@ -132,6 +147,7 @@ async function bootstrap() {
   await fastify.register(npsRoutes)
   await fastify.register(diretoriaRoutes)
   await fastify.register(financeiroRoutes)
+  await fastify.register(financeiroTitulosRoutes)
   await fastify.register(financeiroExamesRoutes)
   await fastify.register(dreRoutes)
   await fastify.register(fluxoCaixaRoutes)
@@ -140,18 +156,12 @@ async function bootstrap() {
   await fastify.register(faturamentoControleRoutes)
   await fastify.register(comercialRoutes)
   await fastify.register(repasseRoutes)
+  await fastify.register(perfilPacientesRoutes)
   await fastify.register(atendimentoDashRoutes)
   await fastify.register(ajudaRoutes)
   await fastify.register(comercialGestaoRoutes)
   await fastify.register(ws)
   await fastify.register(pgNotify, { channel: "db_atendimentos_senhas", logRawPayload: false, })
-
-  // Prazo de guarda dos logs (tela Temas > Privacidade): limpa 1 minuto após subir e depois a cada 6 horas.
-  const limpar = () => limparLogsAntigos()
-    .then(total => { if (total) fastify.log.info({ total }, 'Logs antigos apagados pelo prazo de guarda') })
-    .catch(err => fastify.log.warn({ err }, 'Não foi possível apagar os logs antigos'))
-  setTimeout(limpar, 60_000).unref()
-  setInterval(limpar, 6 * 3_600_000).unref()
 
   // Lembretes das visitas do Comercial no celular (so com o Firebase configurado): verifica a cada minuto.
   let lembrando = false

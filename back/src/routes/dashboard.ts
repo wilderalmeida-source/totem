@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { calcularEspera, picosPorSetor, SETORES, type EsperaRegistro, type LinhaPico } from '../lib/dashboard-espera'
 import { lerConfigAnalise } from '../lib/config-analises'
@@ -20,8 +21,9 @@ function validarPeriodo(f: { inicio: string; fim: string }, ctx: z.RefinementCtx
   else if ((Date.parse(f.fim) - Date.parse(f.inicio)) / 86_400_000 > 366) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Período máximo: 1 ano.' })
 }
 
-const filtros = filtrosBase.extend({ meta: z.coerce.number().int().min(1).max(240).default(15) }).superRefine(validarPeriodo)
+const filtros = filtrosBase.extend({ atualizar: z.literal('1').optional(), meta: z.coerce.number().int().min(1).max(240).default(15) }).superRefine(validarPeriodo)
 const filtrosDetalhe = filtrosBase.extend({
+  meta: z.coerce.number().int().min(1).max(240).default(15),
   diaSemana: z.coerce.number().int().min(0).max(6), // 0 = domingo
   hora: z.coerce.number().int().min(0).max(23),
 }).superRefine(validarPeriodo)
@@ -34,25 +36,23 @@ const filtrosPicos = z.object({
 }).superRefine(validarPeriodo)
 
 // Contagens por dia e hora dos três setores (consulta pesada): cache curto por período e modalidade.
-const cachePicos = new Map<string, { em: number; linhas: LinhaPico[] }>()
+const cachePicos = cacheAnalitico(50)
+const cacheEspera = cacheAnalitico(4)
 const CACHE_PICOS_MS = 5 * 60_000
 
 /** Pacientes por dia e hora nos três setores (também usado pela ferramenta da IA). */
 export async function carregarPicos(inicio: string, fim: string, modalidade: number | null): Promise<LinhaPico[]> {
-  const chave = `${inicio}|${fim}|${modalidade ?? ''}`
-  const cache = cachePicos.get(chave)
-  if (cache && Date.now() - cache.em <= CACHE_PICOS_MS) return cache.linhas
   const { modalidadesTotem: totem, modalidadesExcluidas: excluidas } = await lerConfigAnalise('espera')
-  const porSetor = await Promise.all(SETORES.map(async servico => {
-    const rows = await prisma.$queryRaw<Array<{ data: string; hora: number; total: bigint }>>`
-      ${ctes({ inicio, fim, modalidade, servico, totem, excluidas })}
-      SELECT f.data, f.hora, COUNT(*) AS total FROM finalizadas f GROUP BY f.data, f.hora`
-    return rows.map(r => ({ servico, data: r.data, hora: Number(r.hora), total: Number(r.total) }))
-  }))
-  const linhas = porSetor.flat()
-  cachePicos.set(chave, { em: Date.now(), linhas })
-  if (cachePicos.size > 50) cachePicos.delete(cachePicos.keys().next().value!)
-  return linhas
+  const chave = JSON.stringify({ inicio, fim, modalidade, totem, excluidas })
+  return cachePicos.consultar(chave, CACHE_PICOS_MS, false, async () => {
+    const porSetor = await Promise.all(SETORES.map(async servico => {
+      const rows = await prisma.$queryRaw<Array<{ data: string; hora: number; total: bigint }>>`
+        ${ctes({ inicio, fim, modalidade, servico, totem, excluidas })}
+        SELECT f.data, f.hora, COUNT(*) AS total FROM finalizadas f GROUP BY f.data, f.hora`
+      return rows.map(r => ({ servico, data: r.data, hora: Number(r.hora), total: Number(r.total) }))
+    }))
+    return porSetor.flat()
+  })
 }
 
 type Filtros = {
@@ -154,7 +154,13 @@ type Linha = {
   modalidade: string | null; preferencial: boolean | null; senha: string | null; pendentes: bigint
 }
 
-async function buscarEsperas(f: Filtros) {
+function buscarEsperas(f: Filtros, atualizar: boolean) {
+  // Reutiliza as linhas ao mudar só a meta. Evita guardar períodos longos em memória.
+  const curto = Date.parse(f.fim) - Date.parse(f.inicio) < 31 * 86400000
+  return cacheEspera.consultar(JSON.stringify(f), curto ? 15_000 : 0, atualizar, () => consultarEsperas(f))
+}
+
+async function consultarEsperas(f: Filtros) {
   const rows = await prisma.$queryRaw<Linha[]>`
     ${ctes(f)},
     pendentes AS (
@@ -179,6 +185,7 @@ async function buscarEsperas(f: Filtros) {
 }
 
 type LinhaDetalhe = {
+  total: bigint; media: number; acima_meta: bigint
   cd_paciente: number | null; paciente: string | null; data: string; hora_senha: string; hora_saida: string
   minutos: number; modalidade: string; preferencial: boolean; senha: string
 }
@@ -224,8 +231,8 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     const { modalidadesTotem: totem, modalidadesExcluidas: excluidas } = await lerConfigAnalise('espera')
     const ocultas = [...totem, ...excluidas]
     const [atual, anterior, modalidades] = await Promise.all([
-      buscarEsperas({ inicio, fim, modalidade: mod, servico, totem, excluidas }),
-      buscarEsperas({ inicio: antInicio, fim: antFim, modalidade: mod, servico, totem, excluidas }),
+      buscarEsperas({ inicio, fim, modalidade: mod, servico, totem, excluidas }, parsed.data.atualizar === '1'),
+      buscarEsperas({ inicio: antInicio, fim: antFim, modalidade: mod, servico, totem, excluidas }, parsed.data.atualizar === '1'),
       prisma.$queryRaw<Array<{ cd_modalidade: number; ds_modalidade: string }>>`
         SELECT m.cd_modalidade, m.ds_modalidade
         FROM modalidades m
@@ -269,13 +276,15 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
   fastify.get('/clinux/dashboard/espera/detalhes', async (request, reply) => {
     const parsed = filtrosDetalhe.safeParse(request.query)
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Filtros inválidos.' })
-    const { inicio, fim, modalidade, servico, diaSemana, hora } = parsed.data
+    const { inicio, fim, modalidade, servico, diaSemana, hora, meta } = parsed.data
 
     const { modalidadesTotem: totem, modalidadesExcluidas: excluidas } = await lerConfigAnalise('espera')
     const rows = await prisma.$queryRaw<LinhaDetalhe[]>`
       ${ctes({ inicio, fim, modalidade: modalidade ?? null, servico, totem, excluidas })}
       SELECT f.cd_paciente, TRIM(p.ds_paciente) AS paciente, f.data, f.hora_senha, f.hora_saida, f.minutos,
-             f.modalidade, f.preferencial, f.senha
+             f.modalidade, f.preferencial, f.senha,
+             COUNT(*) OVER () AS total, AVG(f.minutos) OVER () AS media,
+             COUNT(*) FILTER (WHERE f.minutos > ${meta}) OVER () AS acima_meta
       FROM finalizadas f
       LEFT JOIN pacientes p ON p.cd_paciente = f.cd_paciente
       WHERE f.dia_semana = ${diaSemana} AND f.hora = ${hora}
@@ -293,11 +302,11 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       preferencial: Boolean(r.preferencial),
       senha: r.senha,
     }))
-    const soma = itens.reduce((acc, i) => acc + i.minutos, 0)
     return {
       diaSemana, hora, servico,
-      total: itens.length,
-      media: itens.length ? Math.round((soma / itens.length) * 10) / 10 : 0,
+      total: Number(rows[0]?.total ?? 0),
+      media: Math.round(Number(rows[0]?.media ?? 0) * 10) / 10,
+      acimaMeta: Number(rows[0]?.acima_meta ?? 0),
       itens,
     }
   })

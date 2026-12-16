@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { lerConfigAnalise, type ConfigAnalise } from '../lib/config-analises'
 import { chegouTexto } from '../lib/realizado-sql'
 import { agendaFutura, painelAtendimento, type LinhaAtendimento, type LinhaVaga } from '../lib/atendimento'
@@ -33,7 +34,7 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise): Promise<
     SELECT to_char(a.dt_data, 'YYYY-MM-DD') AS data, FLOOR(EXTRACT(EPOCH FROM a.dt_hora) / 60.0)::int AS hora,
            a.cd_sala AS sala, sl.cd_modalidade AS modalidade, a.cd_medico AS medico, ex.convenio, a.cd_paciente AS paciente,
            (COALESCE(a.ds_status = 1, false) OR a.dt_cancelado IS NOT NULL) AS cancelado,
-           ${chegou} AS chegou, COALESCE(a.sn_extra, false) AS encaixe,
+           ${chegou} AS chegou, (a.cd_horario IS NULL OR COALESCE(a.sn_extra, false)) AS encaixe,
            CASE WHEN a.dt_agendamento IS NOT NULL THEN a.dt_data::date - a.dt_agendamento::date END AS antecedencia,
            a.cd_cancelamento AS motivo, a.cd_funcionario_marcacao AS marcou,
            COALESCE(ex.exames, 0) AS exames, COALESCE(ex.faturados, 0) AS faturados, ex.valor, ex.valor_faturados
@@ -89,14 +90,9 @@ async function nomes(tabela: string, colId: string, colNome: string, ids: Array<
   return Object.fromEntries(rows.map(r => [Number(r.id), r.nome || `Código ${r.id}`])) as Record<number, string>
 }
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
+const cache = cacheAnalitico(20)
 async function comCache<T>(chave: string, atualizar: boolean, calc: () => Promise<T>) {
-  const g = cache.get(chave)
-  if (!atualizar && g && g.expira > Date.now()) return g.valor as T
-  const valor = await calc()
-  cache.delete(chave); cache.set(chave, { expira: Date.now() + 5 * 60_000, valor })
-  while (cache.size > 20) cache.delete(cache.keys().next().value as string)
-  return valor
+  return cache.consultar(chave, 5 * 60_000, atualizar, calc)
 }
 const erro = (err: unknown) => (err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err))
 

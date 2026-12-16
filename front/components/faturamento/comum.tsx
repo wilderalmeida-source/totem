@@ -1,5 +1,7 @@
 "use client";
 
+import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
+
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Activity, CalendarRange, FileSearch, FileSpreadsheet, FileStack, FileWarning, Gauge, KeyRound, Layers, Receipt, RefreshCw, ScanSearch, ShieldAlert, X } from "lucide-react";
@@ -146,19 +148,20 @@ export function useResumo<T>(url: string, f: FiltrosFat, extra: Record<string, s
   const [dados, setDados] = useState<T | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [forcar, setForcar] = useState(0);
+  const [forcar, atualizar] = useAtualizacaoManual();
   const chave = parametros(f, extra).toString();
   useEffect(() => {
-    let vivo = true;
+    const controle = new AbortController();
     setCarregando(true);
     const qs = new URLSearchParams(chave);
-    if (forcar) qs.set("atualizar", "1");
-    fetch(`${url}?${qs}`, { cache: "no-store" }).then(async r => {
+    setDados(null); setErro("");
+    if (forcar()) qs.set("atualizar", "1");
+    fetch(`${url}?${qs}`, { cache: "no-store", signal: controle.signal }).then(async r => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Não foi possível carregar os dados.");
-      if (vivo) { setDados(j); setErro(""); }
-    }).catch(e => { if (vivo) setErro(e instanceof Error ? e.message : "Erro"); }).finally(() => { if (vivo) setCarregando(false); });
-    return () => { vivo = false; };
+      if (!controle.signal.aborted) { setDados(j); setErro(""); }
+    }).catch(e => { if (!controle.signal.aborted) setErro(e instanceof Error ? e.message : "Erro"); }).finally(() => { if (!controle.signal.aborted) setCarregando(false); });
+    return () => controle.abort();
   }, [url, chave, forcar]);
-  return { dados, carregando, erro, atualizar: () => setForcar(n => n + 1) };
+  return { dados, carregando, erro, atualizar };
 }

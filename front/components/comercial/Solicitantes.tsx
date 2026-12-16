@@ -1,5 +1,7 @@
 "use client";
 
+import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, CalendarCheck, CalendarRange, Download, Handshake, Mail, Phone, PieChart, RefreshCw, Search, Sparkles, Stethoscope, TrendingDown, TrendingUp, UserX, Users, X,
@@ -38,7 +40,7 @@ export default function MedicosSolicitantes() {
   const [dados, setDados] = useState<RespostaSolicitantes | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [forcar, setForcar] = useState(0);
+  const [forcar, atualizar] = useAtualizacaoManual();
   const [rankBy, setRankBy] = useState<"valor" | "exames" | "pacientes">("valor");
   const [filtroSit, setFiltroSit] = useState<"todas" | Situacao>("todas");
   const [ordem, setOrdem] = useState<Ordem>("valor");
@@ -55,7 +57,7 @@ export default function MedicosSolicitantes() {
   useEffect(() => {
     let vivo = true;
     setCarregando(true);
-    const qs = new URLSearchParams({ inicio, fim, ...(convenio ? { convenio: String(convenio) } : {}), ...(modalidade ? { modalidade: String(modalidade) } : {}), ...(forcar ? { atualizar: "1" } : {}) });
+    const qs = new URLSearchParams({ inicio, fim, ...(convenio ? { convenio: String(convenio) } : {}), ...(modalidade ? { modalidade: String(modalidade) } : {}), ...(forcar() ? { atualizar: "1" } : {}) });
     fetch(`/api/backend/clinux/comercial/solicitantes?${qs}`, { cache: "no-store" }).then(async r => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Não foi possível carregar os dados.");
@@ -106,7 +108,7 @@ export default function MedicosSolicitantes() {
           </div>
           <div className="flex items-center gap-3 text-sm text-slate-500">
             {dados && <span>Atualizado às {new Date(dados.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
-            <button onClick={() => setForcar(n => n + 1)} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
+            <button onClick={() => atualizar()} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
           </div>
         </header>
 

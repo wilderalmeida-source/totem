@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { PrismaLog } from '../../config/prismalog'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 
 // O que cada tela de análise considera, por ID do Clinux (tela "Configurar analíticos").
@@ -22,6 +22,9 @@ export const configAnaliseSchema = z.object({
   procedimentosExcluidos: ids.default([]),   // procedimentos fora da análise (ex.: gravações, taxas)
   procedimentosRevisao: ids.default([]),
   procedimentosRetificacao: ids.default([]),
+  // Convênios usados para lançar reconvocações (o Clinux não aceita acento: ex. "RECONVOCACAO"). O exame nesse
+  // convênio conta como reconvocação para o médico do exame original.
+  conveniosReconvocacao: ids.default([]),
   minimoExames: z.number().int().min(0).max(10_000).default(0),
 }).strict()
 export type ConfigAnalise = z.infer<typeof configAnaliseSchema>
@@ -57,7 +60,7 @@ let padraoCache: { valor: Record<TelaAnalise, ConfigAnalise>; expira: number } |
 // Regras que existiam antes da tela de configuração, convertidas para IDs.
 async function padroes(): Promise<Record<TelaAnalise, ConfigAnalise>> {
   if (padraoCache && Date.now() < padraoCache.expira) return padraoCache.valor
-  const [totem, migracao, raioX, eLaudos, cri, revisao, retificacao] = await Promise.all([
+  const [totem, migracao, raioX, eLaudos, cri, revisao, retificacao, reconvocacao] = await Promise.all([
     idsModalidades(['%TOTEM%']),
     idsModalidades(['%MIGRACAO%']),
     idsModalidades(['%RAIOX%']),
@@ -65,6 +68,7 @@ async function padroes(): Promise<Record<TelaAnalise, ConfigAnalise>> {
     prisma.$queryRaw<Array<{ id: number }>>`SELECT cd_fornecedor AS id FROM fornecedores WHERE ${norm('ds_fornecedor')} = 'CRI'`.then(r => r.map(x => Number(x.id))),
     idsProcedimentos('%REVISAO%LAUDO%'),
     idsProcedimentos('%RETIFICA%'),
+    prisma.$queryRaw<Array<{ id: number }>>`SELECT cd_fornecedor AS id FROM fornecedores WHERE ${norm('ds_fornecedor')} LIKE '%RECONVOCA%'`.then(r => r.map(x => Number(x.id))),
   ])
   const base = (extra: Partial<ConfigAnalise> = {}): ConfigAnalise => configAnaliseSchema.parse({
     modalidadesExcluidas: migracao, modalidadesTotem: totem, medicosExcluidos: [], conveniosExcluidos: [], ...extra,
@@ -75,8 +79,9 @@ async function padroes(): Promise<Record<TelaAnalise, ConfigAnalise>> {
     erros: base({ conveniosExcluidos: cri }),
     // Sem cruzamento com a fila: TOTEM simplesmente fica de fora.
     atrasos: base({ modalidadesExcluidas: [...migracao, ...totem, ...raioX], modalidadesTotem: [], medicosExcluidos: eLaudos }),
-    // Procedimentos pelo nome ("REVISÃO DE LAUDO…", "RETIFICAÇÃO…"); mínimo de 10 exames por médico na modalidade.
-    laudos: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [], procedimentosRevisao: revisao, procedimentosRetificacao: retificacao, minimoExames: 10 }),
+    // Procedimentos pelo nome ("REVISÃO DE LAUDO…", "RETIFICAÇÃO…"), convênio de reconvocação pelo nome ("RECONVOCACAO");
+    // mínimo de 10 exames por médico na modalidade.
+    laudos: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [], procedimentosRevisao: revisao, procedimentosRetificacao: retificacao, conveniosReconvocacao: reconvocacao, minimoExames: 10 }),
     // Máquinas e agenda: TOTEM e MIGRAÇÃO não são salas de exame.
     maquinas: base({ modalidadesExcluidas: [...migracao, ...totem], modalidadesTotem: [] }),
     comercial: base({ modalidadesExcluidas: [], modalidadesTotem: [] }),

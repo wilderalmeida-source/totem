@@ -1,3 +1,4 @@
+import { conexoesSse } from '@/lib/conexoes-sse';
 import { recordAudit } from '@/lib/persistent-audit'
 import { auditServer } from '@/lib/flow-audit-server';
 import { requireTotemOperator } from '@/lib/require-totem-operator';
@@ -184,6 +185,11 @@ async function proxy(request: NextRequest, context: RouteContext) {
       if (value) responseHeaders.set(name, value);
     }
     if (pathname === '/clinux/totem/atendimentos' || pathname === '/clinux/pacientes') responseHeaders.set('Cache-Control', 'no-store');
+    if (pathname === '/clinux/audit/monitoramento' && upstream.ok && request.method === 'GET') {
+      return NextResponse.json({ ...await upstream.json(), telas: { ...conexoesSse } }, {
+        headers: { 'Cache-Control': 'private, no-store' }
+      });
+    }
     if (pathname === '/clinux/audit') {
       responseHeaders.set('Cache-Control', 'private, no-store');
       if (adminSession && request.method === 'GET') recordAudit({ category: 'ADMIN', actor: adminSession.sub,

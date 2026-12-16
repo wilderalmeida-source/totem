@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlarmClock, Cpu, AlertTriangle, BadgeCheck, Ban, ChartNoAxesCombined, Check, Copy, FilePen, FileSearch, FileText, Hash, Layers, Loader2,
-  Handshake, RotateCcw, Save, Search, ShieldAlert, SlidersHorizontal, Stethoscope, X,
+  Handshake, PhoneCall, RotateCcw, Save, Search, ShieldAlert, SlidersHorizontal, Stethoscope, X,
 } from "lucide-react";
 
 type Tela = "espera" | "desempenho" | "erros" | "atrasos" | "laudos" | "maquinas" | "comercial";
 type Config = {
   modalidadesExcluidas: number[]; modalidadesTotem: number[]; medicosExcluidos: number[]; conveniosExcluidos: number[]
   // Só a tela Laudos usa.
-  procedimentosExcluidos?: number[]; procedimentosRevisao: number[]; procedimentosRetificacao: number[]; minimoExames: number
+  procedimentosExcluidos?: number[]; procedimentosRevisao: number[]; procedimentosRetificacao: number[]; conveniosReconvocacao?: number[]; minimoExames: number
 };
 type Item = { id: number; nome: string };
 type Resposta = {
@@ -31,7 +31,7 @@ const TELAS: Array<{ id: Tela; nome: string; descricao: string; icone: typeof Ac
 
 type EstadoModalidade = "analisar" | "totem" | "fora";
 
-const LISTAS = ["modalidadesExcluidas", "modalidadesTotem", "medicosExcluidos", "conveniosExcluidos", "procedimentosExcluidos", "procedimentosRevisao", "procedimentosRetificacao"] as const;
+const LISTAS = ["modalidadesExcluidas", "modalidadesTotem", "medicosExcluidos", "conveniosExcluidos", "procedimentosExcluidos", "procedimentosRevisao", "procedimentosRetificacao", "conveniosReconvocacao"] as const;
 const igual = (a: Config, b: Config) => a.minimoExames === b.minimoExames &&
   LISTAS.every(k => [...(a[k] ?? [])].sort((x, y) => x - y).join(",") === [...(b[k] ?? [])].sort((x, y) => x - y).join(","));
 
@@ -93,7 +93,7 @@ export default function ConfiguracaoAnalisesPage() {
     modalidadesExcluidas: estado === "fora" ? [...c.modalidadesExcluidas.filter(x => x !== id), id] : c.modalidadesExcluidas.filter(x => x !== id),
     modalidadesTotem: estado === "totem" ? [...c.modalidadesTotem.filter(x => x !== id), id] : c.modalidadesTotem.filter(x => x !== id),
   }));
-  const alternarLista = (chave: "medicosExcluidos" | "conveniosExcluidos" | "procedimentosExcluidos" | "procedimentosRevisao" | "procedimentosRetificacao") => (id: number) =>
+  const alternarLista = (chave: "medicosExcluidos" | "conveniosExcluidos" | "procedimentosExcluidos" | "procedimentosRevisao" | "procedimentosRetificacao" | "conveniosReconvocacao") => (id: number) =>
     editar(c => { const l = c[chave] ?? []; return { ...c, [chave]: l.includes(id) ? l.filter(x => x !== id) : [...l, id] }; });
 
   return (
@@ -135,14 +135,14 @@ export default function ConfiguracaoAnalisesPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
               <span className="text-slate-600">
-                {dados.telas[tela].salvo ? <>Configuração <b>personalizada</b> desta tela.</> : <>Usando o <b>padrão</b> (TOTEM pela fila, MIGRAÇÃO fora{tela === "erros" ? ", convênio CRI fora" : ""}{tela === "atrasos" ? ", Raio-X e e-Laudos fora" : ""}{tela === "laudos" ? ", revisão e retificação pelo nome do procedimento, mínimo de 10 exames" : ""}{tela === "maquinas" ? ", TOTEM fora" : ""}{tela === "comercial" ? ": todos os solicitantes entram" : ""}).</>}
+                {dados.telas[tela].salvo ? <>Configuração <b>personalizada</b> desta tela.</> : <>Usando o <b>padrão</b> (TOTEM pela fila, MIGRAÇÃO fora{tela === "erros" ? ", convênio CRI fora" : ""}{tela === "atrasos" ? ", Raio-X e e-Laudos fora" : ""}{tela === "laudos" ? ", revisão e retificação pelo nome do procedimento, reconvocação pelo convênio com “RECONVOCA” no nome, mínimo de 10 exames" : ""}{tela === "maquinas" ? ", TOTEM fora" : ""}{tela === "comercial" ? ": todos os solicitantes entram" : ""}).</>}
               </span>
               <div className="flex flex-wrap gap-2">
                 {tela !== "comercial" && <CopiarDe tela={tela} onCopiar={origem => { setRascunhos(r => ({ ...r, [tela]: {
                   ...(rascunhos[origem] ?? dados.telas[origem].config),
                   ...(escopo.totem ? {} : { modalidadesTotem: [] }),
                   // Procedimentos e mínimo são da tela Laudos: a cópia só traz modalidades, médicos e convênios.
-                  procedimentosExcluidos: atual.procedimentosExcluidos ?? [], procedimentosRevisao: atual.procedimentosRevisao, procedimentosRetificacao: atual.procedimentosRetificacao, minimoExames: atual.minimoExames,
+                  procedimentosExcluidos: atual.procedimentosExcluidos ?? [], procedimentosRevisao: atual.procedimentosRevisao, procedimentosRetificacao: atual.procedimentosRetificacao, conveniosReconvocacao: atual.conveniosReconvocacao ?? [], minimoExames: atual.minimoExames,
                 } })); setAviso(`Copiado de ${TELAS.find(t => t.id === origem)?.nome}. Confira e salve.`); }} />}
                 {dados.telas[tela].salvo && (
                   <button onClick={() => void enviar({ padrao: true }, "Tela voltou ao padrão.")} disabled={salvando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">
@@ -211,6 +211,11 @@ export default function ConfiguracaoAnalisesPage() {
                   descricao="Marque o procedimento de retificação de laudo de cada modalidade. A retificação é analisada separada da revisão."
                   resumo={`${atual.procedimentosRetificacao.length} marcados`}>
                   <ListaMarcacao itens={dados.opcoes.procedimentos} excluidos={atual.procedimentosRetificacao} onAlternar={alternarLista("procedimentosRetificacao")} incluir />
+                </Secao>
+                <Secao titulo="Convênios de reconvocação" icone={PhoneCall}
+                  descricao="Marque o convênio usado no Clinux para lançar as reconvocações (como o Clinux não aceita acento, ex.: RECONVOCACAO). Cada exame nesse convênio conta como reconvocação para o médico do exame original (último laudo do paciente na mesma modalidade). Esse convênio nunca sai da análise, mesmo se estiver desmarcado em Convênios."
+                  resumo={`${(atual.conveniosReconvocacao ?? []).length} marcados`}>
+                  <ListaMarcacao itens={dados.opcoes.convenios} excluidos={atual.conveniosReconvocacao ?? []} onAlternar={alternarLista("conveniosReconvocacao")} incluir />
                 </Secao>
               </>
             )}

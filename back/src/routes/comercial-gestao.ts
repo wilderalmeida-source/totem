@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { PrismaLog } from '../../config/prismalog'
 import { baseSolicitante } from './comercial'
 import { lerConfigAnalise } from '../lib/config-analises'
@@ -35,14 +36,9 @@ const erro = (err: unknown) => (err instanceof Error ? err.message.split(/\r?\n/
 
 // ---------------- Metas (tempo real) ----------------
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
+const cache = cacheAnalitico(40)
 async function comCache<T>(chave: string, atualizar: boolean, ms: number, calc: () => Promise<T>) {
-  const g = cache.get(chave)
-  if (!atualizar && g && g.expira > Date.now()) return g.valor as T
-  const valor = await calc()
-  cache.delete(chave); cache.set(chave, { expira: Date.now() + ms, valor })
-  while (cache.size > 40) cache.delete(cache.keys().next().value as string)
-  return valor
+  return cache.consultar(chave, ms, atualizar, calc)
 }
 
 async function painelMetas(mes: string) {

@@ -67,3 +67,14 @@ test('formatarHoras', () => {
   assert.equal(formatarHoras(6.5), '6,5 h');
   assert.equal(formatarHoras(72), '3 dias');
 });
+
+test('estatLaudos: reconvocação conta à parte, finalizada ou não, e não muda a base de laudos', () => {
+  const { estatLaudos } = load();
+  const e = estatLaudos([
+    linha(), linha(), linha(), linha(),
+    linha({ tipo: 'reconvocacao' }), linha({ tipo: 'reconvocacao', finalizado: false }),
+  ]);
+  assert.equal(e.assinados, 4);
+  assert.equal(e.reconvocacoes, 2);
+  assert.equal(e.taxaReconvocacao, 50);
+});

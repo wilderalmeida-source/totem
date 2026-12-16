@@ -23,7 +23,12 @@ export type ExamePendente = {
   cdProcedimento: number | null; procedimento: string | null; valor: number; dias: number; guia: string | null; autorizacao: string | null; validade: string | null
   motivo: string | null; pendenciaDesde: string | null; observacao: string | null
 };
-export type RespostaPendencias = { periodo: { inicio: string; fim: string }; exames: ExamePendente[]; limite: number; evolucao: Array<{ mes: string; exames: number; valor: number }>; atualizadoEm: string };
+export type GrupoPendencia = {
+  nivel: number; chave: string | null; dias: number; exames: number; valor: number
+  semGuia: boolean | null; semAutorizacao: boolean | null; vencida: boolean | null
+}
+export type PaginaPendencias = { pagina: number; tamanho: number; total: number; exames: ExamePendente[] }
+export type RespostaPendencias = { periodo: { inicio: string; fim: string }; grupos: GrupoPendencia[]; evolucao: Array<{ mes: string; exames: number; valor: number }>; atualizadoEm: string };
 
 // ---------- Indicadores ----------
 
@@ -96,33 +101,73 @@ export function tipoPendencia(e: Pick<ExamePendente, "motivo" | "guia" | "autori
   return "documentacao";
 }
 
-export function resumoPendencias(exames: ExamePendente[]) {
-  const total = exames.reduce((s, e) => s + e.valor, 0);
-  const faixas = FAIXAS_PENDENCIA.map(f => {
-    const l = exames.filter(e => e.dias >= f.min && e.dias <= f.max);
-    return { ...f, exames: l.length, valor: l.reduce((s, e) => s + e.valor, 0) };
-  });
-  // "Há mais de N dias" (acumulado), como no indicador pedido.
-  const maisDe = [1, 3, 7, 15, 30].map(n => { const l = exames.filter(e => e.dias > n); return { dias: n, exames: l.length, valor: l.reduce((s, e) => s + e.valor, 0) }; });
-  const agrupar = (chave: (e: ExamePendente) => string) => {
-    const m = new Map<string, { chave: string; exames: number; valor: number }>();
-    for (const e of exames) { const k = chave(e); const g = m.get(k) ?? { chave: k, exames: 0, valor: 0 }; g.exames++; g.valor += e.valor; m.set(k, g); }
-    return [...m.values()].sort((a, b) => b.valor - a.valor);
-  };
+// Bits de GROUPING(data, convenio, modalidade, procedimento, motivo).
+export function consolidarPendencias(grupos: GrupoPendencia[]) {
+  const datas = grupos.filter(g => g.nivel === 15);
+  const motivos = grupos.filter(g => g.nivel === 30);
+  const somar = (lista: GrupoPendencia[]) => lista.reduce((t, g) =>
+    ({ exames: t.exames + g.exames, valor: t.valor + g.valor }), { exames: 0, valor: 0 });
+  const total = somar(datas);
+  function ranking(nivel: number, rotulo: (g: GrupoPendencia) => string) {
+    const mapa = new Map<string, { chave: string; exames: number; valor: number }>();
+    for (const g of grupos) {
+      if (g.nivel !== nivel) continue;
+      const chave = rotulo(g);
+      const item = mapa.get(chave) ?? { chave, exames: 0, valor: 0 };
+      item.exames += g.exames;
+      item.valor += g.valor;
+      mapa.set(chave, item);
+    }
+    return [...mapa.values()].sort((a, b) => b.valor - a.valor);
+  }
   return {
-    exames: exames.length, valor: total,
-    diasMedios: exames.length ? Math.round((exames.reduce((s, e) => s + e.dias, 0) / exames.length) * 10) / 10 : null,
-    faixas, maisDe,
-    porConvenio: agrupar(e => e.convenio ?? "Sem convênio"),
-    porModalidade: agrupar(e => e.modalidade ?? "Sem modalidade"),
-    porProcedimento: agrupar(e => e.procedimento ?? "Sem procedimento"),
-    porData: agrupar(e => e.data).sort((a, b) => a.chave.localeCompare(b.chave)),
-    porMotivo: agrupar(e => e.motivo ?? "Sem motivo informado"),
-    porTipo: agrupar(e => ROTULO_TIPO_PENDENCIA[tipoPendencia(e)]),
-    semGuia: exames.filter(e => !e.guia).length,
-    semAutorizacao: exames.filter(e => !e.autorizacao).length,
-    autorizacaoVencida: exames.filter(e => e.validade && e.validade < e.data).length,
+    ...total,
+    diasMedios: total.exames ? Math.round(datas.reduce((s, g) => s + g.dias * g.exames, 0) * 10 / total.exames) / 10 : null,
+    faixas: FAIXAS_PENDENCIA.map(f => ({ ...f, ...somar(datas.filter(g => g.dias >= f.min && g.dias <= f.max)) })),
+    maisDe: [1, 3, 7, 15, 30].map(dias => ({ dias, ...somar(datas.filter(g => g.dias > dias)) })),
+    porConvenio: ranking(23, g => g.chave ?? "Sem convênio"),
+    porModalidade: ranking(27, g => g.chave ?? "Sem modalidade"),
+    porProcedimento: ranking(29, g => g.chave ?? "Sem procedimento"),
+    porData: ranking(15, g => g.chave ?? "").sort((a, b) => a.chave.localeCompare(b.chave)),
+    porMotivo: ranking(30, g => g.chave || "Sem motivo informado"),
+    porTipo: ranking(30, g => ROTULO_TIPO_PENDENCIA[tipoPendencia({
+      motivo: g.chave, guia: g.semGuia ? null : "ok", autorizacao: g.semAutorizacao ? null : "ok",
+    })]),
+    comMotivo: somar(motivos.filter(g => g.chave)).exames,
+    semGuia: somar(motivos.filter(g => g.semGuia)).exames,
+    semAutorizacao: somar(motivos.filter(g => g.semAutorizacao)).exames,
+    autorizacaoVencida: somar(motivos.filter(g => g.vencida)).exames,
   };
+}
+
+export function resumoPendencias(exames: ExamePendente[]) {
+  return consolidarPendencias(exames.flatMap(e => {
+    const grupo = (nivel: number, chave: string | null) => ({
+      nivel, chave, dias: e.dias, exames: 1, valor: e.valor, semGuia: !e.guia, semAutorizacao: !e.autorizacao,
+      vencida: Boolean(e.validade && e.validade < e.data),
+    });
+    return [grupo(15, e.data), grupo(23, e.convenio), grupo(27, e.modalidade), grupo(29, e.procedimento), grupo(30, e.motivo)];
+  }));
+}
+
+export async function exportarPaginas(
+  carregar: (pagina: number) => Promise<PaginaPendencias>, adicionar: (linhas: ExamePendente[]) => void
+) {
+  const vistos = new Set<number>();
+  let total: number | undefined;
+  for (let pagina = 1; ; pagina++) {
+    const parte = await carregar(pagina);
+    total ??= parte.total;
+    if (!Number.isSafeInteger(total) || parte.pagina !== pagina || total !== parte.total ||
+        parte.exames.length !== Math.min(parte.tamanho, total - vistos.size) ||
+        (!parte.exames.length && vistos.size !== total)) throw Error("Lista alterada durante a exportação. Atualize e tente novamente.");
+    for (const exame of parte.exames) {
+      if (vistos.has(exame.cdExame)) throw Error("Lista alterada durante a exportação. Atualize e tente novamente.");
+      vistos.add(exame.cdExame);
+    }
+    adicionar(parte.exames);
+    if (vistos.size === total) break;
+  }
 }
 
 // ---------- Rodada 1: cruzamentos, lotes e glosas ----------

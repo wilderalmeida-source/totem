@@ -83,10 +83,10 @@ function BrandSettings() {
 }
 
 
-type Privacy = { painelNome: 'completo' | 'primeiro_ultimo' | 'abreviado' | 'iniciais'; historicoNome: 'primeiro_ultimo' | 'abreviado' | 'iniciais' | 'oculto'; logsRetencaoDias: 0 | 30 | 90 | 180 | 365 }
+type Privacy = { painelNome: 'completo' | 'primeiro_ultimo' | 'abreviado' | 'iniciais'; historicoNome: 'primeiro_ultimo' | 'abreviado' | 'iniciais' | 'oculto'; logsRetencaoDias: number }
 const EXEMPLO = 'MARIA APARECIDA DOS SANTOS'
 const NOME_OPCOES: [Privacy['painelNome'], string][] = [['completo', 'Nome completo'], ['primeiro_ultimo', 'Primeiro e último nome'], ['abreviado', 'Primeiro nome e iniciais'], ['iniciais', 'Somente as iniciais']]
-const RETENCAO: [Privacy['logsRetencaoDias'], string][] = [[0, 'Guardar sem prazo'], [30, '30 dias'], [90, '90 dias'], [180, '180 dias (6 meses)'], [365, '365 dias (1 ano)']]
+const RETENCAO: [Privacy['logsRetencaoDias'], string][] = [[0, 'Guardar sem prazo'], [15, '15 dias'], [30, '30 dias'], [90, '90 dias'], [180, '180 dias (6 meses)'], [365, '365 dias (1 ano)']]
 
 // Privacidade (LGPD): como o nome do paciente aparece nas telas públicas e por quanto tempo os logs ficam guardados.
 // O formato é aplicado no servidor: o nome completo nem chega ao navegador do painel ou do totem.
@@ -121,8 +121,10 @@ function PrivacySettings() {
     </fieldset>
     <fieldset disabled={!value || busy} className="mt-6">
       <legend className="mb-2 font-bold">Prazo de guarda dos logs</legend>
-      <p className="mb-3 text-sm text-slate-600">Os logs têm nomes de pacientes. Depois do prazo, os registros mais antigos são apagados automaticamente, a cada 6 horas. Essa limpeza não pode ser desfeita.</p>
-      <select className="rounded-xl border p-3" value={value?.logsRetencaoDias ?? 0} onChange={e => set({ logsRetencaoDias: Number(e.target.value) as Privacy['logsRetencaoDias'] })}>{RETENCAO.map(([dias, label]) => <option key={dias} value={dias}>{label}</option>)}</select>
+      <p className="mb-3 text-sm text-slate-600">O prazo salvo aqui prevalece sobre o ambiente. Os logs têm nomes de pacientes. Depois do prazo, os registros mais antigos são apagados automaticamente, em lotes de até 1.000 por minuto. Essa limpeza não pode ser desfeita.</p>
+      <select className="rounded-xl border p-3" value={value?.logsRetencaoDias ?? 0} onChange={e => set({ logsRetencaoDias: Number(e.target.value) as Privacy['logsRetencaoDias'] })}>
+        {value && !RETENCAO.some(([dias]) => dias === value.logsRetencaoDias) && <option value={value.logsRetencaoDias}>{value.logsRetencaoDias} dias</option>}
+        {RETENCAO.map(([dias, label]) => <option key={dias} value={dias}>{label}</option>)}</select>
     </fieldset>
     <button disabled={!value || busy} onClick={save} className="mt-6 rounded-xl bg-blue-600 px-6 py-3 font-bold text-white disabled:opacity-50">{busy ? 'Salvando…' : 'Salvar privacidade'}</button>
     {message && <p role="status" className="mt-4">{message}</p>}

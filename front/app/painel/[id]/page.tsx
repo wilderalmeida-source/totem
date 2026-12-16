@@ -445,7 +445,7 @@ export default function Page() {
   );
 
   useEffect(() => {
-    const eventSource = new EventSource("/api/events");
+    const eventSource = new EventSource("/api/events?origem=painel");
 
     eventSource.onmessage = (event) => {
       try {

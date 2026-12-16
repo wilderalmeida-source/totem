@@ -1,3 +1,4 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { googleConfigurado, lerAvaliacoesGoogle, lerResumoPlaces, placesConfigurado, type ResultadoGoogle } from '../lib/google-reviews'
@@ -46,15 +47,10 @@ async function lerNps(inicio: string, fim: string): Promise<RespostaNps[]> {
   return j.respostas
 }
 
-const cache = new Map<string, { expira: number; lidoEm: number; valor: unknown }>()
+const cache = cacheAnalitico(40)
 /** `forcarAposMs`: o botão Atualizar só refaz a leitura se o valor guardado tiver pelo menos essa idade. */
 async function emCache<T>(chave: string, ms: number, forcar: boolean, ler: () => Promise<T>, forcarAposMs = 0): Promise<T> {
-  const c = cache.get(chave)
-  if (c && c.expira > Date.now() && (!forcar || Date.now() - c.lidoEm < forcarAposMs)) return c.valor as T
-  const valor = await ler()
-  cache.set(chave, { expira: Date.now() + ms, lidoEm: Date.now(), valor })
-  while (cache.size > 40) cache.delete(cache.keys().next().value as string)
-  return valor
+  return cache.consultar(chave, ms, forcar, ler, forcarAposMs)
 }
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : String(e))

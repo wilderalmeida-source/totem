@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { prisma } from '../../../config/prismaDB'
+import { prisma } from '../../../config/prismaAnalitico'
 import { perguntar } from '../ajuda'
 import * as C from '../ajuda-dados/consultas'
 import { executarIntencao, PERMISSOES_INTENCAO, pode, type Listas, type Parametros, type RespostaDados } from '../ajuda-dados/intencoes'

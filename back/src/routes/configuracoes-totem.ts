@@ -2,7 +2,7 @@ import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { PrismaLog } from "../../config/prismalog";
 import { noticeSettings } from '../lib/panel-notices';
-import { lerPrivacidade, salvarPrivacidade, privacidadeSchema } from '../lib/privacidade';
+import { consultarPrivacidade, salvarPrivacidade, privacidadeSchema } from '../lib/privacidade';
 
 const atraso = z.object({ toleranceMinutes: z.number().int().min(0).max(1440), timeBasis: z.enum(["EXAM", "ARRIVAL"]) });
 
@@ -27,7 +27,7 @@ export async function configuracoesTotemRoutes(fastify: FastifyInstance) {
     await PrismaLog.$executeRaw`INSERT INTO configuracao_visual (id, tema, modo) VALUES (1, ${body.theme}, ${body.mode}) ON CONFLICT (id) DO UPDATE SET tema = EXCLUDED.tema, modo = EXCLUDED.modo`;
     return body;
   });
-  fastify.get('/clinux/privacidade-config', async () => lerPrivacidade());
+  fastify.get('/clinux/privacidade-config', async () => consultarPrivacidade());
   fastify.put('/clinux/privacidade-config', async (request, reply) => {
     const parsed = privacidadeSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Configuração de privacidade inválida.' });

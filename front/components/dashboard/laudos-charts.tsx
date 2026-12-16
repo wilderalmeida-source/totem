@@ -14,6 +14,7 @@ const opacidade = (chave: string, selecionado?: string) => (!selecionado || sele
 
 export const COR_REVISAO = "#8b5cf6";
 export const COR_RETIFICACAO = "#ef4444";
+export const COR_RECONVOCACAO = "#0d9488";
 
 export function corAtraso(p: number) {
   if (p >= 20) return COR.critico;
@@ -21,7 +22,7 @@ export function corAtraso(p: number) {
   return COR.ok;
 }
 
-export type MetricaLaudo = "assinados" | "medianaHoras" | "percentualAtraso" | "revisoes" | "taxaRevisao" | "retificacoes" | "taxaRetificacao";
+export type MetricaLaudo = "assinados" | "medianaHoras" | "percentualAtraso" | "revisoes" | "taxaRevisao" | "retificacoes" | "taxaRetificacao" | "reconvocacoes" | "taxaReconvocacao";
 
 // Como cada métrica é mostrada. "minimo": grupos com poucos laudos vão para o fim, em cinza (taxas e tempos).
 const METRICAS: Record<MetricaLaudo, { valor: (g: GrupoLaudo) => string; detalhe: (g: GrupoLaudo) => string; cor: (g: GrupoLaudo) => string; minimo: boolean; soComValor: boolean; legenda: string }> = {
@@ -32,9 +33,11 @@ const METRICAS: Record<MetricaLaudo, { valor: (g: GrupoLaudo) => string; detalhe
   taxaRevisao: { valor: g => fmtP(g.taxaRevisao), detalhe: g => `${fmtN(g.revisoes)}/${fmtN(g.exames)}`, cor: () => COR_REVISAO, minimo: true, soComValor: true, legenda: "Revisões a cada 100 laudos · ao lado: revisões/laudos" },
   retificacoes: { valor: g => fmtN(g.retificacoes), detalhe: g => `${fmtP(g.taxaRetificacao)} dos laudos`, cor: () => COR_RETIFICACAO, minimo: false, soComValor: true, legenda: "Quantidade de retificações de laudo" },
   taxaRetificacao: { valor: g => fmtP(g.taxaRetificacao), detalhe: g => `${fmtN(g.retificacoes)}/${fmtN(g.exames)}`, cor: () => COR_RETIFICACAO, minimo: true, soComValor: true, legenda: "Retificações a cada 100 laudos · ao lado: retificações/laudos" },
+  reconvocacoes: { valor: g => fmtN(g.reconvocacoes), detalhe: g => `${fmtP(g.taxaReconvocacao)} dos laudos`, cor: () => COR_RECONVOCACAO, minimo: false, soComValor: true, legenda: "Quantidade de reconvocações" },
+  taxaReconvocacao: { valor: g => fmtP(g.taxaReconvocacao), detalhe: g => `${fmtN(g.reconvocacoes)}/${fmtN(g.exames)}`, cor: () => COR_RECONVOCACAO, minimo: true, soComValor: true, legenda: "Reconvocações a cada 100 laudos · ao lado: reconvocações/laudos" },
 };
 
-const BASE_COM_VALOR: Partial<Record<MetricaLaudo, keyof GrupoLaudo>> = { taxaRevisao: "revisoes", taxaRetificacao: "retificacoes" };
+const BASE_COM_VALOR: Partial<Record<MetricaLaudo, keyof GrupoLaudo>> = { taxaRevisao: "revisoes", taxaRetificacao: "retificacoes", taxaReconvocacao: "reconvocacoes" };
 
 export function RankingLaudos({ grupos, metrica, selecionado, onSelecionar, limite = 10, minimo = MINIMO_LAUDOS }: {
   grupos: GrupoLaudo[]; metrica: MetricaLaudo; selecionado?: string; onSelecionar: (chave: string) => void; limite?: number; minimo?: number;
@@ -69,6 +72,7 @@ export function RankingLaudos({ grupos, metrica, selecionado, onSelecionar, limi
                 { cor: corAtraso(g.percentualAtraso), rotulo: "Depois do prazo", valor: g.comPrazo ? `${fmtN(g.atrasados)} (${fmtP(g.percentualAtraso)})` : "sem prazo" },
                 { cor: COR_REVISAO, rotulo: "Revisões", valor: `${fmtN(g.revisoes)} (${fmtP(g.taxaRevisao)})` },
                 { cor: COR_RETIFICACAO, rotulo: "Retificações", valor: `${fmtN(g.retificacoes)} (${fmtP(g.taxaRetificacao)})` },
+                ...(g.reconvocacoes ? [{ cor: COR_RECONVOCACAO, rotulo: "Reconvocações", valor: `${fmtN(g.reconvocacoes)} (${fmtP(g.taxaReconvocacao)})` }] : []),
               ]} rodape="Clique para filtrar a tela" />;
             }} />
             <Bar dataKey={metrica} radius={[0, 8, 8, 0]} barSize={22} cursor="pointer" animationDuration={700}

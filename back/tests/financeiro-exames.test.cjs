@@ -24,7 +24,7 @@ async function setup(t, query = 'inicio=2026-11-01&fim=2026-11-24') {
     return []; } };
   const fat = { exames: { strings: ['exames e'] }, onde: () => ({ strings: ['1=1'] }), num: v => (v === null || v === undefined ? 0 : Number(v)) };
   const Prisma = { sql: (strings, ...vals) => ({ strings, vals }), empty: { strings: [''] } };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { exports: mod, require: n => n === '../../config/prismaDB' ? { prisma } : n === './faturamento' ? fat : n.includes('generated/prisma/client') ? { Prisma } : realRequire(n) });
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { exports: mod, require: n => n === '../../config/prismaAnalitico' ? { prisma } : n === './faturamento' ? fat : n.includes('generated/prisma/client') ? { Prisma } : realRequire(n) });
   const app = Fastify(); t.after(() => app.close()); await app.register(mod.financeiroExamesRoutes);
   const res = await app.inject(`/clinux/financeiro/exames?${query}`);
   return { res, body: res.json(), sqls };

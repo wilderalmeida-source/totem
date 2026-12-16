@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Award, BadgeCheck, CalendarRange, Clock3, Download, FileClock, FilePen, FileSearch, FileText, Hourglass, Layers,
-  MousePointerClick, RefreshCw, Stethoscope, Timer, Trophy, X, Zap,
+  MousePointerClick, PhoneCall, RefreshCw, Stethoscope, Timer, Trophy, X, Zap,
 } from "lucide-react";
 import { COR, Kpi, Painel, formatarData } from "@/components/dashboard/wait-charts";
 import { Podio } from "@/components/dashboard/podio";
-import { Alternador, COR_RETIFICACAO, COR_REVISAO, Legenda, RankingLaudos, TendenciaLaudos, corAtraso, type MetricaLaudo } from "@/components/dashboard/laudos-charts";
+import { Alternador, COR_RECONVOCACAO, COR_RETIFICACAO, COR_REVISAO, Legenda, RankingLaudos, TendenciaLaudos, corAtraso, type MetricaLaudo } from "@/components/dashboard/laudos-charts";
 import { diasDoPeriodo } from "@/lib/desempenho";
 import {
   MINIMO_LAUDOS, ROTULO_DIM_LAUDO, agruparLaudos, atrasado, estatLaudos, filtrarLaudos, formatarHoras, podiosMedicos,
@@ -17,7 +17,7 @@ import { AvisoCarregando } from "@/components/dashboard/carregando";
 
 type Resposta = {
   periodo: { inicio: string; fim: string };
-  config: { minimoExames: number; revisao: number; retificacao: number };
+  config: { minimoExames: number; revisao: number; retificacao: number; reconvocacao?: number };
   foraPeloMinimo: { exames: number; pares: number };
   semSaida?: number;
   nomes: NomesLaudos;
@@ -43,8 +43,8 @@ const fmtP = (n: number) => n > 0 && n < 0.01 ? "< 0,01%"
   : `${n.toLocaleString("pt-BR", { maximumFractionDigits: n > 0 && n < 1 ? 2 : 1 })}%`;
 const dataHora = (v: string | null) => (v ? `${formatarData(v.slice(0, 10), true)} ${v.slice(11, 16)}` : "—");
 
-type Lista = "finalizados" | "atrasados" | "pendentes" | "revisao" | "retificacao";
-const LISTAS: Array<[Lista, string]> = [["finalizados", "Finalizados"], ["atrasados", "Depois do prazo"], ["pendentes", "Não finalizados"], ["revisao", "Revisões"], ["retificacao", "Retificações"]];
+type Lista = "finalizados" | "atrasados" | "pendentes" | "revisao" | "retificacao" | "reconvocacao";
+const LISTAS: Array<[Lista, string]> = [["finalizados", "Finalizados"], ["atrasados", "Depois do prazo"], ["pendentes", "Não finalizados"], ["revisao", "Revisões"], ["retificacao", "Retificações"], ["reconvocacao", "Reconvocações"]];
 
 // Card que abre a lista de exames correspondente na tabela "Exames em detalhe".
 function CardClicavel({ titulo, onClick, children }: { titulo: string; onClick: () => void; children: ReactNode }) {
@@ -69,6 +69,8 @@ export default function LaudosPage() {
   const [metricaConvenio, setMetricaConvenio] = useState<MetricaLaudo>("percentualAtraso");
   const [metricaRevisao, setMetricaRevisao] = useState<MetricaLaudo>("taxaRevisao");
   const [metricaRetificacao, setMetricaRetificacao] = useState<MetricaLaudo>("taxaRetificacao");
+  const [metricaReconvocacao, setMetricaReconvocacao] = useState<MetricaLaudo>("taxaReconvocacao");
+  const [metricaReconvModal, setMetricaReconvModal] = useState<MetricaLaudo>("reconvocacoes");
   const [lista, setLista] = useState<Lista>("atrasados");
   const tabelaRef = useRef<HTMLDivElement>(null);
   const abrirLista = (l: Lista) => {
@@ -127,7 +129,7 @@ export default function LaudosPage() {
   const podios = podiosMedicos(porMedico);
   const item = (g: GrupoLaudo, destaque: string, detalhe: string) => ({
     chave: g.chave, nome: g.nome, destaque, detalhe,
-    dica: `${fmtN(g.assinados)} laudos finalizados, tempo típico ${formatarHoras(g.medianaHoras)}, ${g.comPrazo ? `${fmtP(g.percentualAtraso)} depois do prazo` : "sem prazo"}, ${g.revisoes} revisões e ${g.retificacoes} retificações.`,
+    dica: `${fmtN(g.assinados)} laudos finalizados, tempo típico ${formatarHoras(g.medianaHoras)}, ${g.comPrazo ? `${fmtP(g.percentualAtraso)} depois do prazo` : "sem prazo"}, ${g.revisoes} revisões, ${g.retificacoes} retificações e ${g.reconvocacoes} reconvocações.`,
   });
   const podioLaudos = podios.maisLaudos.map(g => item(g, `${fmtN(g.assinados)} laudos`, `típico ${formatarHoras(g.medianaHoras)}`));
   const podioRapidos = podios.maisRapidos.map(g => item(g, formatarHoras(g.medianaHoras), `${fmtN(g.assinados)} laudos`));
@@ -142,6 +144,8 @@ export default function LaudosPage() {
   const maisAtrasa = porMedico.filter(g => comAmostra(g) && g.atrasados > 0).sort((a, b) => b.percentualAtraso - a.percentualAtraso)[0];
   const maisRevisao = porMedico.filter(g => comAmostra(g) && g.revisoes > 0).sort((a, b) => b.taxaRevisao - a.taxaRevisao)[0];
   const maisRetificacao = porMedico.filter(g => comAmostra(g) && g.retificacoes > 0).sort((a, b) => b.taxaRetificacao - a.taxaRetificacao)[0];
+  const maisReconvocacao = porMedico.filter(g => comAmostra(g) && g.reconvocacoes > 0).sort((a, b) => b.taxaReconvocacao - a.taxaReconvocacao)[0];
+  const semConvenioReconv = dados?.config.reconvocacao === 0;
 
   return (
     <main className="p-4 md:p-8">
@@ -152,7 +156,7 @@ export default function LaudosPage() {
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600">Analíticos da clínica</p>
               <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Laudos</h1>
-              <p className="text-sm text-slate-500">Quem entrega mais laudos, quem lauda mais rápido, quem atrasa e quem tem mais revisões e retificações. Clique em qualquer barra, dia ou pódio para filtrar a tela inteira.</p>
+              <p className="text-sm text-slate-500">Quem entrega mais laudos, quem lauda mais rápido, quem atrasa e quem tem mais revisões, retificações e reconvocações. Clique em qualquer barra, dia ou pódio para filtrar a tela inteira.</p>
             </div>
           </div>
           <div className="flex items-center gap-3 text-sm text-slate-500">
@@ -193,16 +197,17 @@ export default function LaudosPage() {
         <AvisoCarregando ativo={carregando} />
         {!dados && carregando ? <div className="h-[600px] animate-pulse rounded-3xl bg-slate-200/70" /> : dados && (
           <div className={`space-y-6 transition-opacity ${carregando ? "opacity-60" : ""}`}>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
               <CardClicavel titulo="laudos finalizados" onClick={() => abrirLista("finalizados")}><Kpi titulo="Laudos finalizados" valor={fmtN(r.assinados)} icone={FileText} variacao={null} detalhe={`de ${fmtN(r.exames)} exames do período`} destaque={COR.primaria} /></CardClicavel>
               <CardClicavel titulo="ainda não finalizados" onClick={() => abrirLista("pendentes")}><Kpi titulo="Ainda não finalizados" valor={fmtN(r.pendentes)} icone={FileClock} variacao={null} detalhe={r.pendentesAtrasados ? `${fmtN(r.pendentesAtrasados)} já passaram do prazo` : "nenhum fora do prazo"} destaque={COR.atencao} /></CardClicavel>
               <CardClicavel titulo="laudos finalizados e seus tempos" onClick={() => abrirLista("finalizados")}><Kpi titulo="Tempo típico de laudo" valor={r.comTempo ? formatarHoras(r.medianaHoras) : "—"} icone={Hourglass} variacao={null} detalhe={r.comTempo ? `média ${formatarHoras(r.mediaHoras)}${r.comTempo < r.assinados ? ` · ${fmtN(r.assinados - r.comTempo)} sem H. Saída` : ""}` : r.assinados ? "nenhum laudo com H. Saída" : ""} destaque={COR.secundaria} /></CardClicavel>
               <CardClicavel titulo="laudos depois do prazo" onClick={() => abrirLista("atrasados")}><Kpi titulo="Entregues no prazo" valor={r.comPrazo ? fmtP(r.percentualNoPrazo) : "—"} icone={Clock3} variacao={null} detalhe={r.comPrazo ? `${fmtN(r.atrasados)} depois do prazo` : "sem data de entrega"} destaque={corAtraso(r.percentualAtraso)} /></CardClicavel>
               <CardClicavel titulo="revisões de laudo" onClick={() => abrirLista("revisao")}><Kpi titulo="Revisões de laudo" valor={fmtN(r.revisoes)} icone={FileSearch} variacao={null} detalhe={`${fmtP(r.taxaRevisao)} dos laudos finalizados`} destaque={COR_REVISAO} /></CardClicavel>
               <CardClicavel titulo="retificações de laudo" onClick={() => abrirLista("retificacao")}><Kpi titulo="Retificações de laudo" valor={fmtN(r.retificacoes)} icone={FilePen} variacao={null} detalhe={`${fmtP(r.taxaRetificacao)} dos laudos finalizados`} destaque={COR_RETIFICACAO} /></CardClicavel>
+              <CardClicavel titulo="reconvocações" onClick={() => abrirLista("reconvocacao")}><Kpi titulo="Reconvocações" valor={semConvenioReconv ? "—" : fmtN(r.reconvocacoes)} icone={PhoneCall} variacao={null} detalhe={semConvenioReconv ? "escolha o convênio em Configurar analíticos" : `${fmtP(r.taxaReconvocacao)} dos laudos finalizados`} destaque={COR_RECONVOCACAO} /></CardClicavel>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <Destaque icone={Clock3} rotulo="Médico que mais atrasa" cor={COR.critico} valor={maisAtrasa?.nome ?? "—"}
                 detalhe={maisAtrasa ? `${fmtP(maisAtrasa.percentualAtraso)} depois do prazo · ${maisAtrasa.atrasados} laudos` : `nenhum com ${MINIMO_LAUDOS}+ laudos atrasados`}
                 onClick={maisAtrasa ? () => alternar("medico")(maisAtrasa.chave) : undefined} />
@@ -212,6 +217,9 @@ export default function LaudosPage() {
               <Destaque icone={FilePen} rotulo="Mais retificações" cor={COR_RETIFICACAO} valor={maisRetificacao?.nome ?? "—"}
                 detalhe={maisRetificacao ? `${fmtP(maisRetificacao.taxaRetificacao)} dos laudos · ${maisRetificacao.retificacoes} retificações` : "nenhuma retificação no período"}
                 onClick={maisRetificacao ? () => alternar("medico")(maisRetificacao.chave) : undefined} />
+              <Destaque icone={PhoneCall} rotulo="Mais reconvocações" cor={COR_RECONVOCACAO} valor={maisReconvocacao?.nome ?? "—"}
+                detalhe={maisReconvocacao ? `${fmtP(maisReconvocacao.taxaReconvocacao)} dos laudos · ${maisReconvocacao.reconvocacoes} reconvocações` : semConvenioReconv ? "convênio de reconvocação não configurado" : "nenhuma reconvocação no período"}
+                onClick={maisReconvocacao ? () => alternar("medico")(maisReconvocacao.chave) : undefined} />
             </div>
 
             <div className="grid gap-6 lg:grid-cols-3">
@@ -231,7 +239,7 @@ export default function LaudosPage() {
               <TendenciaLaudos dados={tendencia} selecionado={sel.data} onSelecionar={alternar("data")} />
             </Painel>
 
-            <Painel titulo="Médicos" subtitulo="Laudos do médico (exame) — revisões e retificações vão para o médico do laudo corrigido." icone={Stethoscope}
+            <Painel titulo="Médicos" subtitulo="Laudos do médico (exame) — revisões, retificações e reconvocações vão para o médico do exame original." icone={Stethoscope}
               acao={<Alternador valor={metricaMedico} onChange={v => setMetricaMedico(v as MetricaLaudo)} opcoes={[["assinados", "Laudos"], ["medianaHoras", "Tempo"], ["percentualAtraso", "% atraso"]]} />}>
               <RankingLaudos grupos={porMedico} metrica={metricaMedico} selecionado={sel.medico} onSelecionar={alternar("medico")} limite={12} />
             </Painel>
@@ -248,8 +256,19 @@ export default function LaudosPage() {
             </div>
 
             <div className="grid gap-6 xl:grid-cols-2">
+              <Painel titulo="Reconvocações por médico" subtitulo="Pacientes chamados de volta (exame lançado no convênio de reconvocação), contados para o médico do exame original." icone={PhoneCall}
+                acao={<Alternador valor={metricaReconvocacao} onChange={v => setMetricaReconvocacao(v as MetricaLaudo)} opcoes={[["taxaReconvocacao", "% laudos"], ["reconvocacoes", "Qtd."]]} />}>
+                {semConvenioReconv ? <AvisoReconvocacao /> : <RankingLaudos grupos={porMedico} metrica={metricaReconvocacao} selecionado={sel.medico} onSelecionar={alternar("medico")} />}
+              </Painel>
+              <Painel titulo="Reconvocações por modalidade" subtitulo="Em quais modalidades os pacientes mais voltam." icone={Layers}
+                acao={<Alternador valor={metricaReconvModal} onChange={v => setMetricaReconvModal(v as MetricaLaudo)} opcoes={[["reconvocacoes", "Qtd."], ["taxaReconvocacao", "% laudos"]]} />}>
+                {semConvenioReconv ? <AvisoReconvocacao /> : <RankingLaudos grupos={porModalidade} metrica={metricaReconvModal} selecionado={sel.modalidade} onSelecionar={alternar("modalidade")} limite={8} />}
+              </Painel>
+            </div>
+
+            <div className="grid gap-6 xl:grid-cols-2">
               <Painel titulo="Modalidades" icone={Layers}
-                acao={<Alternador valor={metricaModalidade} onChange={v => setMetricaModalidade(v as MetricaLaudo)} opcoes={[["assinados", "Laudos"], ["medianaHoras", "Tempo"], ["percentualAtraso", "% atraso"], ["taxaRevisao", "Revisão"], ["taxaRetificacao", "Retificação"]]} />}>
+                acao={<Alternador valor={metricaModalidade} onChange={v => setMetricaModalidade(v as MetricaLaudo)} opcoes={[["assinados", "Laudos"], ["medianaHoras", "Tempo"], ["percentualAtraso", "% atraso"], ["taxaRevisao", "Revisão"], ["taxaRetificacao", "Retificação"], ["taxaReconvocacao", "Reconvocação"]]} />}>
                 <RankingLaudos grupos={porModalidade} metrica={metricaModalidade} selecionado={sel.modalidade} onSelecionar={alternar("modalidade")} limite={8} />
               </Painel>
               <Painel titulo="Convênios" icone={BadgeCheck}
@@ -285,6 +304,16 @@ export default function LaudosPage() {
   );
 }
 
+function AvisoReconvocacao() {
+  return (
+    <div className="flex h-[200px] flex-col items-center justify-center gap-2 px-6 text-center text-sm text-slate-500">
+      <PhoneCall size={22} className="text-slate-400" />
+      <p>Nenhum convênio de reconvocação escolhido.</p>
+      <p className="text-xs text-slate-400">Cadastre o convênio no Clinux (ex.: RECONVOCACAO, sem acento) e marque-o em <a href="/configuracao-analises" className="font-semibold text-blue-600 hover:underline">Configurar analíticos › Laudos › Convênios de reconvocação</a>. Convênio com “RECONVOCA” no nome é reconhecido sozinho enquanto a tela Laudos estiver no padrão.</p>
+    </div>
+  );
+}
+
 function Destaque({ icone: Icone, rotulo, valor, detalhe, cor, onClick }: { icone: typeof Timer; rotulo: string; valor: string; detalhe: string; cor: string; onClick?: () => void }) {
   return (
     <button type="button" onClick={onClick} disabled={!onClick}
@@ -302,11 +331,12 @@ function Destaque({ icone: Icone, rotulo, valor, detalhe, cor, onClick }: { icon
 const LIMITE_TABELA = 300;
 
 function TabelaLaudos({ linhas, lista, nomes }: { linhas: LinhaLaudo[]; lista: Lista; nomes: NomesLaudos }) {
-  const correcao = lista === "revisao" || lista === "retificacao";
+  const correcao = lista === "revisao" || lista === "retificacao" || lista === "reconvocacao";
   const itens = useMemo(() => {
     const sel = lista === "finalizados" ? linhas.filter(l => l.tipo === "laudo" && l.finalizado)
       : lista === "atrasados" ? linhas.filter(l => l.tipo === "laudo" && l.finalizado && atrasado(l))
       : lista === "pendentes" ? linhas.filter(l => l.tipo === "laudo" && !l.finalizado)
+        : lista === "reconvocacao" ? linhas.filter(l => l.tipo === "reconvocacao")
         : linhas.filter(l => l.tipo === lista && l.finalizado);
     return [...sel].sort((a, b) => (lista === "atrasados" ? (b.atrasoHoras ?? 0) - (a.atrasoHoras ?? 0) : b.data.localeCompare(a.data)));
   }, [linhas, lista]);
@@ -319,7 +349,7 @@ function TabelaLaudos({ linhas, lista, nomes }: { linhas: LinhaLaudo[]; lista: L
   const atribuicao = (l: LinhaLaudo) => (l.atribuidoPor === "laudo_anterior" ? `laudo do exame ${l.cdExameOrigem}` : "sem laudo anterior: médico do próprio exame");
 
   function exportar() {
-    const cab = ["Nº atendimento", "Exame", "Paciente", "Data do exame", "Procedimento", "Modalidade", "Convênio", correcao ? "Médico do laudo corrigido" : "Médico", ...(correcao ? ["Médico do exame", "Atribuição"] : []), "Prazo", "Laudo", "Tempo de laudo (h)", "Atraso (h)"];
+    const cab = ["Nº atendimento", "Exame", "Paciente", "Data do exame", "Procedimento", "Modalidade", "Convênio", correcao ? (lista === "reconvocacao" ? "Médico do exame original" : "Médico do laudo corrigido") : "Médico", ...(correcao ? ["Médico do exame", "Atribuição"] : []), "Prazo", "Laudo", "Tempo de laudo (h)", "Atraso (h)"];
     const corpo = itens.map(l => [l.cdAtendimento, l.id, paciente(l), l.data, procedimento(l), modalidade(l), convenio(l), medico(l.cdMedico), ...(correcao ? [medico(l.cdMedicoExame), atribuicao(l)] : []), l.prazo ? `${l.prazo}${l.prazoRecalculado ? " (recalculado)" : ""}` : "", l.assinado ?? "", l.horas ?? "", l.atrasoHoras ?? ""]);
     const csv = [cab, ...corpo].map(linha => linha.map(v => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
     const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8" }));
@@ -340,7 +370,7 @@ function TabelaLaudos({ linhas, lista, nomes }: { linhas: LinhaLaudo[]; lista: L
           <thead>
             <tr className="text-left text-xs uppercase tracking-wider text-slate-500">
               <th className="rounded-l-xl bg-slate-50 px-3 py-2">Atend. / exame</th><th className="bg-slate-50 px-3 py-2">Paciente</th><th className="bg-slate-50 px-3 py-2">Procedimento</th>
-              <th className="bg-slate-50 px-3 py-2">{correcao ? "Médico do laudo corrigido" : "Médico"}</th><th className="bg-slate-50 px-3 py-2">Convênio</th>
+              <th className="bg-slate-50 px-3 py-2">{correcao ? (lista === "reconvocacao" ? "Médico do exame original" : "Médico do laudo corrigido") : "Médico"}</th><th className="bg-slate-50 px-3 py-2">Convênio</th>
               <th className="bg-slate-50 px-3 py-2">Prazo → laudo</th><th className="rounded-r-xl bg-slate-50 px-3 py-2 text-right">{lista === "atrasados" || lista === "pendentes" ? "Atraso" : "Tempo"}</th>
             </tr>
           </thead>

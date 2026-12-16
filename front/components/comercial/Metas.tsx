@@ -1,5 +1,7 @@
 "use client";
 
+import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
+
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Copy, Gauge, Pencil, RefreshCw, Save, Target, X } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -26,7 +28,7 @@ export default function MetasComercial() {
   const [dados, setDados] = useState<RespostaMetas | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [forcar, setForcar] = useState(0);
+  const [forcar, atualizar] = useAtualizacaoManual();
   const [editando, setEditando] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [relogio, setRelogio] = useState(0);
@@ -35,7 +37,7 @@ export default function MetasComercial() {
   useEffect(() => {
     let vivo = true;
     setCarregando(c => c || !dados);
-    const qs = new URLSearchParams({ mes, ...(forcar ? { atualizar: "1" } : {}) });
+    const qs = new URLSearchParams({ mes, ...(forcar() ? { atualizar: "1" } : {}) });
     fetch(`/api/backend/clinux/comercial/metas?${qs}`, { cache: "no-store" }).then(async r => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Não foi possível carregar as metas.");
@@ -80,7 +82,7 @@ export default function MetasComercial() {
             </div>
             {dados && <span>Atualizado às {new Date(dados.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}{emAndamento ? " · atualiza sozinho" : ""}</span>}
             {dados?.gestor && <button onClick={() => setEditando(true)} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={15} />Definir metas</button>}
-            <button onClick={() => setForcar(n => n + 1)} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
+            <button onClick={() => atualizar()} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
           </div>
         </header>
         {erro && <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"><AlertTriangle size={18} />{erro}</div>}
@@ -125,7 +127,7 @@ export default function MetasComercial() {
           </div>
         )}
       </div>
-      {editando && dados && <EditorMetas dados={dados} onFechar={() => setEditando(false)} onSalvo={() => { setEditando(false); setForcar(n => n + 1); }} />}
+      {editando && dados && <EditorMetas dados={dados} onFechar={() => setEditando(false)} onSalvo={() => { setEditando(false); atualizar(); }} />}
     </main>
   );
 }

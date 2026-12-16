@@ -58,3 +58,19 @@ test('agrupa por médico com modalidades, soma calculado + previsão e calcula %
   const porMod = agrupar(dados, 'modalidade');
   assert.equal(porMod.find(x => x.modalidade === 10).filhos.length, 2);
 });
+
+test('matriz médico × convênio: top convênios, "outros" e "sem convênio"', () => {
+  const { matrizConvenios } = load();
+  const r = (medico, convenio, exames, producao = exames * 100) => ({ medico, convenio, exames, finalizados: exames, producao, repasse: 0 });
+  const m = matrizConvenios([r(1, 10, 30), r(1, 20, 5), r(1, 30, 2), r(1, null, 4), r(2, 10, 3), r(2, 30, 6), r(2, 40, 1)], 2);
+  assert.deepEqual([...m.colunas.map(c => c.chave)], ['10', '30', 'outros', 'sem']);
+  assert.deepEqual([...m.colunas.find(c => c.chave === 'outros').outros].sort(), [20, 40]);
+  assert.deepEqual([...m.linhas.map(l => l.medico)], [1, 2]);
+  assert.equal(m.linhas[0].exames, 41);
+  assert.equal(m.linhas[0].celulas.outros.exames, 5);
+  assert.equal(m.linhas[0].celulas.sem.exames, 4);
+  assert.equal(m.linhas[1].celulas['30'].exames, 6);
+  assert.equal(m.linhas[1].celulas.outros.exames, 1);
+  assert.equal(m.linhas[1].celulas.sem, undefined);
+  assert.equal(m.total.exames, 51);
+});

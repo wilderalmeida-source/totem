@@ -6,7 +6,7 @@ import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, T
 import { COR, CaixaTooltip, Kpi, Painel, Vazio, eixo, formatarData } from "@/components/dashboard/wait-charts";
 import { AvisoCarregando } from "@/components/dashboard/carregando";
 import {
-  ROTULO_MOTIVO, analisar, duracaoPorProcedimento, duracaoTexto, etapas, hora, porHora, pronto,
+  ROTULO_MOTIVO, analisar, atrasoMedianoGeral, duracaoPorProcedimento, duracaoTexto, etapas, hora, porHora, pronto,
   type MotivoParada, type RespostaMaquinas,
 } from "@/lib/maquinas";
 
@@ -78,7 +78,7 @@ export default function MaquinasPage() {
   const invSem = analise.inversoes.filter(i => !i.justificada);
   const invCom = analise.inversoes.filter(i => i.justificada);
   const listaInv = filtroInv === "sem" ? invSem : filtroInv === "com" ? invCom : analise.inversoes;
-  const atrasoMedianoGeral = (() => { const v = horas.flatMap(h => (h.atrasoMediano === null ? [] : Array(h.exames).fill(h.atrasoMediano))); v.sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; })();
+  const atrasoGeral = useMemo(() => atrasoMedianoGeral(exames), [exames]);
 
   const nomeSala = (id: number) => nomes?.salas[id] ?? `Sala ${id}`;
   const nomePac = (id: number | null) => (id === null ? "—" : nomes?.pacientes[id] || `Paciente ${id}`);
@@ -148,7 +148,7 @@ export default function MaquinasPage() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
               <Kpi titulo="Exames realizados" valor={fmtN(realizados)} icone={Cpu} variacao={null} detalhe={`${fmtN(faltas)} faltas de ${fmtN(agendados)} agendados (${fmtP(agendados ? (faltas / agendados) * 100 : null)})`} destaque={COR.primaria} />
               <Kpi titulo={`Iniciados no horário (até ${tolerancia} min)`} valor={fmtP(pctNoHorario)} icone={Clock3} variacao={null} detalhe="descontando paciente atrasado" destaque={corPct(pctNoHorario)} />
-              <Kpi titulo="Atraso típico da agenda" valor={duracaoTexto(atrasoMedianoGeral)} icone={Hourglass} variacao={null} detalhe="entrada na sala − horário agendado (mediana)" destaque={COR.atencao} />
+              <Kpi titulo="Atraso típico da agenda" valor={duracaoTexto(atrasoGeral)} icone={Hourglass} variacao={null} detalhe="entrada na sala − horário agendado (mediana)" destaque={COR.atencao} />
               <Kpi titulo="Fora de ordem sem justificativa" valor={fmtN(invSem.length)} icone={ArrowDownUp} variacao={null} detalhe={`${fmtN(invCom.length)} justificadas (paciente atrasado)`} destaque={invSem.length ? COR.critico : COR.ok} />
               <Kpi titulo="Ocupação das máquinas" valor={fmtP(ocupacao)} icone={Gauge} variacao={null}
                 detalhe={comGrade ? `tempo de exame ÷ grade de horários · agenda preenchida ${fmtP(preenchimento)} · ${duracaoTexto(ocioso)} ociosa no começo/fim do dia` : "tempo de exame ÷ do primeiro ao último exame"} destaque={COR.secundaria} />

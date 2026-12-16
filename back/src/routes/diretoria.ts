@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { valorGlosa } from '../lib/glosa-sql'
 import { realizado } from '../lib/realizado-sql'
 
@@ -226,22 +227,15 @@ async function calcular(mes: string) {
 
 // Cache de 10 minutos por mês de referência (a consulta varre títulos e exames de quase dois anos).
 // O botão "Atualizar" da tela manda ?atualizar=1 e ignora o cache.
-const cache = new Map<string, { expira: number; valor: unknown }>()
-const MAX_CACHE = 12
+const cache = cacheAnalitico(12)
 
 export async function diretoriaRoutes(fastify: FastifyInstance) {
   fastify.get('/clinux/diretoria/resumo', async (request, reply) => {
     const parsed = filtros.safeParse(request.query)
     if (!parsed.success) return reply.code(400).send({ error: 'Informe o mês de referência (AAAA-MM).' })
     const { mes, atualizar } = parsed.data
-    const guardado = cache.get(mes)
-    if (!atualizar && guardado && guardado.expira > Date.now()) return guardado.valor
     try {
-      const valor = await calcular(mes)
-      cache.delete(mes)
-      cache.set(mes, { expira: Date.now() + 10 * 60_000, valor })
-      while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value as string)
-      return valor
+      return await cache.consultar(mes, 10 * 60_000, Boolean(atualizar), () => calcular(mes))
     } catch (err) {
       request.log.error({ err }, 'dashboard da diretoria')
       const msg = err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err)

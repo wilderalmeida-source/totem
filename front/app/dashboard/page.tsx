@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, CalendarCheck, CalendarRange, ChartNoAxesCombined, Clock3, FileCheck2, Flame, Globe, Hourglass, Layers,
   PieChart as PieIcon, RefreshCw, Target, Timer, UserRoundCheck, Users,
@@ -54,26 +54,38 @@ export default function DashboardPage() {
     setFim(hojeIso());
   };
 
-  const carregar = useCallback(async (silencioso = false) => {
+  const requisicao = useRef<AbortController | null>(null);
+  const carregar = useCallback(async (silencioso = false, manual = false) => {
+    if (silencioso && (document.hidden || requisicao.current)) return;
+    requisicao.current?.abort();
+    const controle = new AbortController();
+    requisicao.current = controle;
     if (!silencioso) setCarregando(true);
     try {
       const qs = new URLSearchParams({ inicio, fim, meta: String(meta), servico });
+      if (manual) qs.set("atualizar", "1");
       if (modalidade) qs.set("modalidade", modalidade);
-      const res = await fetch(`/api/backend/clinux/dashboard/espera?${qs}`, { cache: "no-store" });
+      const res = await fetch(`/api/backend/clinux/dashboard/espera?${qs}`, { cache: "no-store", signal: controle.signal });
       const json = await res.json();
+      if (controle.signal.aborted) return;
       if (!res.ok) throw new Error(json.error ?? "Não foi possível carregar os dados.");
       setDados(json);
       setErro("");
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os dados.");
+      if (!controle.signal.aborted) setErro(e instanceof Error ? e.message : "Não foi possível carregar os dados.");
     } finally {
-      setCarregando(false);
+      if (requisicao.current === controle) {
+        requisicao.current = null;
+        setCarregando(false);
+      }
     }
   }, [inicio, fim, meta, modalidade, servico]);
 
   useEffect(() => {
+    setCarregando(true);
+    setDados(null);
     const t = setTimeout(() => void carregar(), 250); // evita várias consultas enquanto a meta é digitada
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); requisicao.current?.abort(); requisicao.current = null; };
   }, [carregar]);
 
   // Atualização automática só faz sentido quando o período inclui hoje.
@@ -89,7 +101,7 @@ export default function DashboardPage() {
     if (!dados) return [];
     // Para um único dia, a evolução é mostrada hora a hora.
     return umDia
-      ? dados.porHora.map(h => ({ rotulo: h.hora, media: h.media, mediana: h.media, p90: h.p90, total: h.total }))
+      ? dados.porHora.map(h => ({ rotulo: h.hora, media: h.media, mediana: h.mediana, p90: h.p90, total: h.total }))
       : dados.porDia.map(d => ({ rotulo: formatarData(d.data, true), media: d.media, mediana: d.mediana, p90: d.p90, total: d.total }));
   }, [dados, umDia]);
 
@@ -121,7 +133,7 @@ export default function DashboardPage() {
           </div>
           <div className="flex items-center gap-3 text-sm text-slate-500">
             {dados && <span>Atualizado às {new Date(dados.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
-            <button onClick={() => void carregar()} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60">
+            <button onClick={() => void carregar(false, true)} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60">
               <RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar
             </button>
           </div>

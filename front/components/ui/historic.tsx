@@ -170,7 +170,7 @@ export default function Historic() {
 
     void fetchData()
 
-    const eventSource = new EventSource('/api/events')
+    const eventSource = new EventSource('/api/events?origem=historico')
     // Eventos perdidos enquanto a conexão estava caída: ao reconectar, recarrega o histórico.
     let disconnected = false
     eventSource.onerror = () => { disconnected = true }

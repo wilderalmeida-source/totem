@@ -415,6 +415,7 @@ async function tratarMensagemTcp(
 
 export default fp(async function painelClinux(fastify: FastifyInstance) {
   await carregarCachePainel(fastify);
+  const { sinais } = await import('../lib/monitoramento');
 
   const allowedIps = parseAllowedIps(process.env.TCP_ALLOWED_IPS);
   if (allowedIps.size) fastify.log.info({ total: allowedIps.size }, "TCP 2345 restrito aos IPs de TCP_ALLOWED_IPS");
@@ -430,6 +431,7 @@ export default fp(async function painelClinux(fastify: FastifyInstance) {
     let queued = 0
     const frames = createTcpFrames((raw) => {
       if (queued >= 100) throw new Error('TCP_QUEUE_FULL')
+      sinais.ultimoTcp = new Date().toISOString();
       queued++
       queue = queue.then(() => auditContext.run({ flowId: randomUUID(), device: sock.remoteAddress ?? 'tcp' }, async () => {
         flowAudit('tcp_recebido', 'tcp.2345', { bytes: Buffer.byteLength(raw), code: 'TCP_RECEIVED' });
@@ -465,10 +467,12 @@ export default fp(async function painelClinux(fastify: FastifyInstance) {
   });
 
   server.listen(2345, "0.0.0.0", () => {
+    sinais.tcp = true;
     fastify.log.info("TCP 2345 OK");
   });
 
   server.on("error", (err) => {
+    sinais.tcp = false;
     fastify.log.error({ err }, "Erro no servidor TCP");
   });
 

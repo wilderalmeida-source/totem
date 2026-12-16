@@ -1,8 +1,10 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { realizado } from '../lib/realizado-sql'
+import { ajustesMedicos, somarAjustes } from '../lib/debitos-medicos'
 
 // Produtividade e repasse medico. Somente leitura: o repasse e calculado e pago no Clinux.
 //   Medico          = executor do exame (atendimentos.cd_medico), o mesmo das telas de Desempenho e Laudos.
@@ -11,6 +13,7 @@ import { realizado } from '../lib/realizado-sql'
 //   Calculado       = exame com valor de repasse, regra de repasse ou data de repasse.
 //   Previsao        = para exames ainda sem repasse calculado: producao x percentual efetivo que o medico recebeu
 //                     na modalidade nos 180 dias anteriores ao fim do periodo (calculo no front, lib/repasse.ts).
+//   Convenio        = fornecedor do plano do exame (planos.cd_fornecedor), o mesmo da tela Comercial.
 // Obs.: SQL somente com caracteres LATIN1 (banco do Clinux).
 
 const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -49,7 +52,7 @@ function onde(f: Filtros, periodo: Prisma.Sql) {
 
 async function produtividade(f: Filtros) {
   const w = onde(f, Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date`)
-  const [linhas, taxas, mensal, diario] = await Promise.all([
+  const [linhas, taxas, mensal, diario, convenios] = await Promise.all([
     // Por medico e modalidade no periodo.
     prisma.$queryRaw<Array<{
       medico: number; modalidade: number | null; exames: bigint; finalizados: bigint; pacientes: bigint; convenio: number; particular: number
@@ -80,13 +83,22 @@ async function produtividade(f: Filtros) {
     prisma.$queryRaw<Array<{ dia: string; exames: bigint; repasse: number }>>`
       SELECT to_char(a.dt_data, 'YYYY-MM-DD') AS dia, COUNT(*) AS exames, SUM(${repasse}) AS repasse
       FROM ${base} WHERE ${w} GROUP BY 1 ORDER BY 1`,
+    // Por medico e convenio no periodo (quantos exames cada medico fez de cada convenio).
+    prisma.$queryRaw<Array<{ medico: number; convenio: number | null; exames: bigint; finalizados: bigint; producao: number; repasse: number }>>`
+      SELECT a.cd_medico AS medico, pl.cd_fornecedor AS convenio, COUNT(*) AS exames, COUNT(*) FILTER (WHERE ${finalizado}) AS finalizados,
+             SUM(${conv} + ${part}) AS producao, SUM(${repasse}) AS repasse
+      FROM ${base} WHERE ${w} GROUP BY 1, 2`,
   ])
-  const idsMed = [...new Set([...linhas.map(r => r.medico), ...mensal.map(r => r.medico)].map(Number))]
+  // Vales (Débitos do Médico) e créditos no período, pela data do lançamento. Se a tabela não existir, segue sem eles.
+  const ajustes = somarAjustes(await ajustesMedicos(f.inicio, f.fim, f.medico ? [f.medico] : null).catch(() => []))
+  const idsMed = [...new Set([...linhas.map(r => r.medico), ...mensal.map(r => r.medico), ...ajustes.keys()].map(Number))]
   const idsMod = [...new Set([...linhas.map(r => r.modalidade), ...taxas.map(r => r.modalidade)].filter(x => x !== null).map(Number))]
-  const [meds, mods] = await Promise.all([
+  const idsConv = [...new Set(convenios.map(r => r.convenio).filter(x => x !== null).map(Number))]
+  const [meds, mods, convs] = await Promise.all([
     idsMed.length ? prisma.$queryRaw<Array<{ id: number; nome: string | null; crm: string | null }>>`
       SELECT cd_medico AS id, TRIM(ds_medico) AS nome, COALESCE(NULLIF(TRIM(ds_crm_nr), ''), NULLIF(TRIM(ds_crm), '')) AS crm FROM medicos WHERE cd_medico = ANY(${idsMed}::int[])` : [],
     idsMod.length ? prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`SELECT cd_modalidade AS id, TRIM(ds_modalidade) AS nome FROM modalidades WHERE cd_modalidade = ANY(${idsMod}::int[])` : [],
+    idsConv.length ? prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`SELECT cd_fornecedor AS id, TRIM(ds_fornecedor) AS nome FROM fornecedores WHERE cd_fornecedor = ANY(${idsConv}::int[])` : [],
   ])
   return {
     periodo: { inicio: f.inicio, fim: f.fim },
@@ -99,9 +111,12 @@ async function produtividade(f: Filtros) {
     taxas: taxas.map(r => ({ medico: Number(r.medico), modalidade: id(r.modalidade), exames: num(r.exames), convenio: num(r.convenio), particular: num(r.particular), rpConvenio: num(r.rp_convenio), rpParticular: num(r.rp_particular) })),
     mensal: mensal.map(r => ({ mes: r.mes, medico: Number(r.medico), exames: num(r.exames), producao: num(r.producao), repasse: num(r.repasse), calculados: num(r.calculados) })),
     diario: diario.map(r => ({ dia: r.dia, exames: num(r.exames), repasse: num(r.repasse) })),
+    convenios: convenios.map(r => ({ medico: Number(r.medico), convenio: id(r.convenio), exames: num(r.exames), finalizados: num(r.finalizados), producao: num(r.producao), repasse: num(r.repasse) })),
+    ajustes: [...ajustes.entries()].map(([medico, a]) => ({ medico, ...a })),
     nomes: {
       medicos: Object.fromEntries(meds.map(m => [Number(m.id), { nome: m.nome ?? `Médico ${m.id}`, crm: m.crm }])),
       modalidades: Object.fromEntries(mods.map(m => [Number(m.id), m.nome ?? `Modalidade ${m.id}`])),
+      convenios: Object.fromEntries(convs.map(c => [Number(c.id), c.nome ?? `Convênio ${c.id}`])),
     },
     atualizadoEm: new Date().toISOString(),
   }
@@ -137,24 +152,21 @@ async function examesMedico(f: z.infer<typeof filtrosExames>) {
 }
 
 async function opcoes() {
-  const [meds, mods] = await Promise.all([
+  const [meds, mods, convs] = await Promise.all([
     prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`
       SELECT m.cd_medico AS id, TRIM(m.ds_medico) AS nome FROM medicos m
       WHERE EXISTS (SELECT 1 FROM atendimentos a WHERE a.cd_medico = m.cd_medico AND a.dt_data >= current_date - 400) ORDER BY 2`,
     prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`SELECT cd_modalidade AS id, TRIM(ds_modalidade) AS nome FROM modalidades ORDER BY 2`,
+    prisma.$queryRaw<Array<{ id: number; nome: string | null }>>`
+      SELECT DISTINCT fo.cd_fornecedor AS id, TRIM(fo.ds_fornecedor) AS nome FROM planos pl JOIN fornecedores fo ON fo.cd_fornecedor = pl.cd_fornecedor ORDER BY 2`,
   ])
   const l = (x: Array<{ id: number; nome: string | null }>) => x.map(i => ({ id: Number(i.id), nome: i.nome ?? `Código ${i.id}` }))
-  return { medicos: l(meds), modalidades: l(mods) }
+  return { medicos: l(meds), modalidades: l(mods), convenios: l(convs) }
 }
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
+const cache = cacheAnalitico(30)
 async function comCache<T>(chave: string, atualizar: boolean, calc: () => Promise<T>) {
-  const g = cache.get(chave)
-  if (!atualizar && g && g.expira > Date.now()) return g.valor as T
-  const valor = await calc()
-  cache.delete(chave); cache.set(chave, { expira: Date.now() + 10 * 60_000, valor })
-  while (cache.size > 30) cache.delete(cache.keys().next().value as string)
-  return valor
+  return cache.consultar(chave, 10 * 60_000, atualizar, calc)
 }
 const erro = (err: unknown) => (err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err))
 
@@ -170,6 +182,13 @@ export async function repasseRoutes(fastify: FastifyInstance) {
     if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Filtros inválidos.' })
     try { return { exames: await examesMedico(p.data) } }
     catch (err) { request.log.error({ err }, 'repasse exames'); return reply.code(500).send({ error: `Erro ao consultar os exames: ${erro(err)}` }) }
+  })
+  // Lançamentos de "Débitos do Médico" (vales) e "Créditos do Médico" no período.
+  fastify.get('/clinux/repasse/ajustes', async (request, reply) => {
+    const p = z.object({ inicio: dataIso, fim: dataIso, medico: z.coerce.number().int().positive().optional() }).safeParse(request.query)
+    if (!p.success || p.data.inicio > p.data.fim) return reply.code(400).send({ error: 'Filtros inválidos.' })
+    try { return { ajustes: await ajustesMedicos(p.data.inicio, p.data.fim, p.data.medico ? [p.data.medico] : null) } }
+    catch (err) { request.log.error({ err }, 'repasse ajustes'); return reply.code(500).send({ error: `Erro ao consultar os débitos e créditos: ${erro(err)}` }) }
   })
   fastify.get('/clinux/repasse/opcoes', async (request, reply) => {
     try { return await comCache('opcoes', false, opcoes) }

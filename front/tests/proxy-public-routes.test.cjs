@@ -15,7 +15,7 @@ function load({ session = null, totemAllowed = false } = {}, calls) {
     exports, URL, Headers, Response, console,
     process: { env: { LINK_API_INTERNA: 'http://backend:5000', TOKEN_API_INT: 'test-token', SESSION_SECRET: 'test-secret' } },
     require: name => name === 'next/server' ? require(name) : {
-      auditServer: () => {}, recordAudit: () => {},
+      auditServer: () => {}, recordAudit: () => {}, conexoesSse: { historicos: 3, paineis: 2 },
       requireTotemOperator: async () => totemAllowed ? null : NextResponse.json({ error: 'Libere o totem com cartão e PIN.' }, { status: 401 }),
       ADMIN_SESSION_COOKIE: 'session', readAdminSession: async () => session, sessaoValidaNaOrigem: s => s,
       PATIENT_SESSION_COOKIE: 'patient-session', readPatientSession: () => null,
@@ -70,4 +70,40 @@ test('protocolo: lista de IDs passa pelo proxy; confirmacao (PROTOCOLOID) so pel
   assert.match(calls[0].url, /tipo=PROTOCOLO&cd_atendimento=987654/);
   assert.equal((await call(proxy, 'clinux/pacientes?tipo=PROTOCOLOID&cd_atendimento=987654&cd_paciente=1')).status, 403);
   assert.equal(calls.length, 1);
+});
+
+test('monitoramento requer LOGS e não fica em cache', async () => {
+  const calls = [], rota = 'clinux/audit/monitoramento';
+  assert.equal((await call(load({}, calls), rota)).status, 401);
+  assert.equal((await call(load({ session: { sub: 'u', permissions: ['DASHBOARD'] } }, calls), rota)).status, 403);
+  assert.equal(calls.length, 0);
+  const res = await call(load({ session: { sub: 'u', permissions: ['LOGS'] } }, calls), rota);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('cache-control'), /no-store/);
+  assert.deepEqual((await res.json()).telas, { historicos: 3, paineis: 2 });
+});
+
+test('SSE conta as abas do histórico e dos painéis e remove cada conexão uma vez', async () => {
+  const socket = new (require('node:events').EventEmitter)();
+  const conexoesSse = { historicos: 0, paineis: 0 };
+  const exports = {};
+  const source = fs.readFileSync(path.join(__dirname, '..', 'app/api/events/route.ts'), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, {
+    exports, URL, Response, TextEncoder, ReadableStream, console,
+    require: () => ({ getInternalSocket: () => socket, conexoesSse }),
+  });
+  const controle = new AbortController();
+  const abrir = (origem, signal) => exports.GET(new Request('http://frontend/api/events?origem=' + origem, { signal }));
+  await abrir('historico', controle.signal);
+  const painel = await abrir('painel');
+  await abrir('painel');
+  assert.deepEqual(conexoesSse, { historicos: 1, paineis: 2 });
+  controle.abort();
+  await painel.body.cancel();
+  assert.deepEqual(conexoesSse, { historicos: 0, paineis: 1 });
+  socket.emit('close');
+  assert.deepEqual(conexoesSse, { historicos: 0, paineis: 0 });
+  assert.equal(socket.listenerCount('message'), 0);
 });

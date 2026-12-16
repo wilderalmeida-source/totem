@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   AlertTriangle, ArrowUpCircle, BadgePercent, CalendarClock, CheckCircle2, Clock3, CreditCard, FileWarning, Hourglass, Layers, PieChart, Receipt,
   Repeat, Sparkles, Truck, Wallet,
@@ -10,6 +10,7 @@ import { Alternador } from "@/components/dashboard/laudos-charts";
 import { RankingBarras, type ItemRanking } from "@/components/dashboard/diretoria-charts";
 import { formatarReais } from "@/lib/diretoria";
 import { resumoPagar, type RespostaFinanceiro } from "@/lib/financeiro";
+import { ContasDoDia, DetalheTitulos, type Dimensao } from "@/components/financeiro/titulos-pagar";
 
 const R = (n: number) => formatarReais(n, true);
 const fmtP = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
@@ -26,11 +27,18 @@ export function ContasPagar({ dados }: { dados: RespostaFinanceiro }) {
   const itens = (l: Array<{ chave: string; valor: number }>, nome: (k: string) => string, detalhe?: (k: string) => string | undefined): ItemRanking[] =>
     l.map(x => ({ chave: x.chave, nome: nome(x.chave), valor: x.valor, detalhe: [fmtP(pct(x.valor, total)), detalhe?.(x.chave)].filter(Boolean).join(" · ") }));
   const fonte = base === "pago" ? r.pagoPor : r.aberto;
+  // Item clicado num ranking: abre a lista dos títulos (mesma base: pago no período ou em aberto hoje).
+  const [detalhe, setDetalhe] = useState<{ dimensao: Dimensao; chave: string; nome: string } | null>(null);
+  const fechar = useCallback(() => setDetalhe(null), []);
+  const abrir = (dimensao: Dimensao) => (i: ItemRanking) => setDetalhe({ dimensao, chave: i.chave, nome: i.nome });
+  const sel = (d: Dimensao) => (detalhe?.dimensao === d ? detalhe.chave : null);
 
   if (!dados.pagar) return <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">O backend publicado ainda não tem os dados de contas a pagar: publique a imagem nova do back.</p>;
 
   return (
     <div className="space-y-8">
+      <ContasDoDia />
+
       <section className="space-y-4">
         <h2 className="text-lg font-extrabold tracking-tight text-slate-900">Posição de hoje e pagamentos do período</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -63,21 +71,27 @@ export function ContasPagar({ dados }: { dados: RespostaFinanceiro }) {
 
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-extrabold tracking-tight text-slate-900">Composição das despesas</h2>
+          <div>
+            <h2 className="text-lg font-extrabold tracking-tight text-slate-900">Composição das despesas</h2>
+            <p className="text-xs text-slate-500">Clique em qualquer item para ver as contas que formam o valor.</p>
+          </div>
           <Alternador valor={base} onChange={x => setBase(x as "aberto" | "pago")} opcoes={[["pago", "Pago no período"], ["aberto", "Em aberto hoje"]]} />
         </div>
         <div className="grid gap-6 lg:grid-cols-2 2xl:grid-cols-3">
-          <Painel titulo="Por fornecedor" subtitulo="Porcentagem sobre o total." icone={Truck}><RankingBarras itens={itens(fonte.fornecedor, nomeFornecedor)} cor={COR.atencao} limite={10} /></Painel>
-          <Painel titulo="Por categoria" subtitulo="Grupo do plano de contas." icone={Layers}><RankingBarras itens={itens(fonte.categoria, k => k)} cor={COR.primaria} limite={10} /></Painel>
-          <Painel titulo="Por conta" subtitulo="Conta do plano de contas." icone={Receipt}><RankingBarras itens={itens(fonte.conta, k => contas.get(Number(k))?.conta ?? `Conta ${k}`, k => contas.get(Number(k))?.grupo ?? undefined)} cor={COR.primaria} limite={10} /></Painel>
-          <Painel titulo="Por centro de custo" subtitulo="Com o rateio do título, quando houver." icone={Wallet}><RankingBarras itens={itens(fonte.centro, nomeCentro)} cor={COR.secundaria} limite={10} /></Painel>
+          <Painel titulo="Por fornecedor" subtitulo="Porcentagem sobre o total." icone={Truck}><RankingBarras itens={itens(fonte.fornecedor, nomeFornecedor)} cor={COR.atencao} limite={10} onSelecionar={abrir("fornecedor")} selecionado={sel("fornecedor")} /></Painel>
+          <Painel titulo="Por categoria" subtitulo="Grupo do plano de contas." icone={Layers}><RankingBarras itens={itens(fonte.categoria, k => k)} cor={COR.primaria} limite={10} onSelecionar={abrir("categoria")} selecionado={sel("categoria")} /></Painel>
+          <Painel titulo="Por conta" subtitulo="Conta do plano de contas." icone={Receipt}><RankingBarras itens={itens(fonte.conta, k => contas.get(Number(k))?.conta ?? `Conta ${k}`, k => contas.get(Number(k))?.grupo ?? undefined)} cor={COR.primaria} limite={10} onSelecionar={abrir("conta")} selecionado={sel("conta")} /></Painel>
+          <Painel titulo="Por centro de custo" subtitulo="Com o rateio do título, quando houver." icone={Wallet}><RankingBarras itens={itens(fonte.centro, nomeCentro)} cor={COR.secundaria} limite={10} onSelecionar={abrir("centro")} selecionado={sel("centro")} /></Painel>
           {base === "pago"
-            ? <Painel titulo="Por forma de pagamento" subtitulo="Forma registrada na baixa da parcela." icone={CreditCard}><RankingBarras itens={itens(r.pagoPor.forma, k => k)} cor={COR.ok} limite={10} /></Painel>
+            ? <Painel titulo="Por forma de pagamento" subtitulo="Forma registrada na baixa da parcela." icone={CreditCard}><RankingBarras itens={itens(r.pagoPor.forma, k => k)} cor={COR.ok} limite={10} onSelecionar={abrir("forma")} selecionado={sel("forma")} /></Painel>
             : <Painel titulo="Por forma de pagamento" subtitulo="Só existe depois do pagamento." icone={CreditCard}><p className="py-8 text-center text-sm text-slate-400">Escolha “Pago no período” para ver por forma de pagamento.</p></Painel>}
         </div>
       </section>
 
+      {detalhe && <DetalheTitulos base={base} dimensao={detalhe.dimensao} chave={detalhe.chave} nome={detalhe.nome} inicio={dados.periodo.inicio} fim={dados.periodo.fim} onFechar={fechar} />}
+
       <p className="text-xs text-slate-400">
+        Vale de médico: conta do fornecedor de um médico com o mesmo valor de um lançamento em “Débitos do Médico” (até 5 dias de diferença) ou com VALE/ADIANT no histórico. A lista completa de vales está na tela Produtividade e repasse.
         Total por unidade: o Clinux tem uma só unidade cadastrada. Compras de material sem conta no plano de contas ficam fora. Juros, multa e desconto vêm dos campos da baixa da parcela no Clinux.
       </p>
     </div>

@@ -5,10 +5,11 @@ no banco. A limpeza começa ao iniciar o processo e repete a cada minuto.
 Compilar a imagem não conecta nem altera o banco: é necessário iniciar/recriar
 o container com a nova imagem para aplicar.
 
-AUDIT_RETENTION_DAYS=15 explicita o prazo. Ausente ou vazio também significa 15.
-AUDIT_RETENTION_DAYS=0 desativa a exclusão; valores existentes no ambiente prevalecem
-sobre o padrão. Aceita inteiros de 1 a 3650. Nenhum arquivo de ambiente foi alterado
-e nenhuma limpeza real foi executada durante a implementação.
+O prazo salvo em Temas → Privacidade prevalece, inclusive “Guardar sem prazo” (0).
+Sem escolha salva, AUDIT_RETENTION_DAYS define o padrão de 0 a 3650 dias.
+Quando ausente ou vazio, o padrão é 15. Salvar a tela grava o prazo exibido.
+Se a leitura da configuração falhar, o ciclo não apaga nada e gera um alerta.
+Instalações antigas precisam da coluna privacidade de db/migrations/20261119_privacy.sql.
 
 Quando ativada, a limpeza remove até 1000 registros de AuditLog por minuto,
 anteriores ao instante atual menos o prazo. Usa apenas o banco de logs, com

@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { temGlosa, valorGlosa } from '../lib/glosa-sql'
 import { realizado } from '../lib/realizado-sql'
@@ -139,21 +140,14 @@ async function resumo(f: Filtros) {
 
 // ---------------- Produção pendente ----------------
 
-const filtrosPend = z.object({
-  inicio: dataIso, fim: dataIso,
-  convenio: z.coerce.number().int().positive().optional(), modalidade: z.coerce.number().int().positive().optional(),
-  procedimento: z.coerce.number().int().positive().optional(), atualizar: z.string().optional(),
-})
-
-async function pendencias(f: z.infer<typeof filtrosPend>) {
+// O período e os filtros são comuns aos totais, à lista e à exportação.
+function basePendente(f: Filtros) {
   const w = Prisma.sql`a.dt_data BETWEEN ${f.inicio}::date AND ${f.fim}::date AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
     AND f.cd_lancamento IS NULL AND COALESCE(e.nr_vl_convenio, 0) > 0
     ${f.convenio ? Prisma.sql`AND pl.cd_fornecedor = ${f.convenio}` : Prisma.empty}
     ${f.modalidade ? Prisma.sql`AND COALESCE(pr.cd_modalidade, sl.cd_modalidade) = ${f.modalidade}` : Prisma.empty}
     ${f.procedimento ? Prisma.sql`AND e.cd_procedimento = ${f.procedimento}` : Prisma.empty}`
-  const [lista, evolucao] = await Promise.all([
-    // Exames de convênio sem fatura, com a pendência ativa (motivo) quando houver.
-    prisma.$queryRaw<Array<{ cd_exame: number; cd_atendimento: number; data: string; cd_convenio: number | null; convenio: string | null; cd_modalidade: number | null; modalidade: string | null; cd_procedimento: number | null; procedimento: string | null; valor: number; dias: number; guia: string | null; autorizacao: string | null; validade: string | null; motivo: string | null; pendencia_desde: string | null; obs: string | null }>>`
+  return Prisma.sql`
       SELECT e.cd_exame, a.cd_atendimento, to_char(a.dt_data, 'YYYY-MM-DD') AS data,
              pl.cd_fornecedor AS cd_convenio, TRIM(fo.ds_fornecedor) AS convenio,
              COALESCE(pr.cd_modalidade, sl.cd_modalidade) AS cd_modalidade, TRIM(m.ds_modalidade) AS modalidade,
@@ -169,9 +163,49 @@ async function pendencias(f: z.infer<typeof filtrosPend>) {
       LEFT JOIN LATERAL (SELECT x.cd_pendencia, x.dt_entrada FROM exames_pendencias x WHERE x.cd_exame = e.cd_exame AND x.dt_saida IS NULL ORDER BY x.dt_entrada DESC LIMIT 1) ep ON true
       LEFT JOIN pendencias pe ON pe.cd_pendencia = ep.cd_pendencia
       LEFT JOIN pendencias pe2 ON pe2.cd_pendencia = e.cd_pendencia
-      WHERE ${w}
-      ORDER BY a.dt_data, e.cd_exame
-      LIMIT 20000`,
+      WHERE ${w}`
+}
+
+const filtrosLista = z.object({
+  pagina: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  tamanho: z.coerce.number().int().min(1).max(3000).default(300),
+  busca: z.string().trim().max(120).default(''),
+  ordem: z.enum(['antigos', 'valor']).default('antigos'),
+})
+
+async function listarPendencias(f: Filtros, q: z.infer<typeof filtrosLista>) {
+  const { pagina, tamanho, busca, ordem } = q
+  const lista = await prisma.$queryRaw<Array<{ cd_exame: number; cd_atendimento: number; data: string; cd_convenio: number | null; convenio: string | null; cd_modalidade: number | null; modalidade: string | null; cd_procedimento: number | null; procedimento: string | null; valor: number; dias: number; guia: string | null; autorizacao: string | null; validade: string | null; motivo: string | null; pendencia_desde: string | null; obs: string | null } & { total: bigint }>>`
+    SELECT p.*, COUNT(*) OVER () AS total FROM (${basePendente(f)}) p
+    ${busca ? Prisma.sql`WHERE strpos(lower(concat_ws(' ', cd_exame, cd_atendimento, convenio, procedimento, modalidade, motivo, guia)), lower(${busca})) > 0` : Prisma.empty}
+    ORDER BY ${ordem === 'valor' ? Prisma.sql`valor DESC,` : Prisma.empty} data, cd_exame
+    LIMIT ${tamanho} OFFSET ${(pagina - 1) * tamanho}`
+  return {
+    pagina, tamanho, total: Number(lista[0]?.total ?? 0),
+    exames: lista.map(r => ({
+      cdExame: Number(r.cd_exame), cdAtendimento: Number(r.cd_atendimento), data: r.data,
+      cdConvenio: r.cd_convenio === null ? null : Number(r.cd_convenio), convenio: r.convenio, cdModalidade: r.cd_modalidade === null ? null : Number(r.cd_modalidade), modalidade: r.modalidade,
+      cdProcedimento: r.cd_procedimento === null ? null : Number(r.cd_procedimento), procedimento: r.procedimento, valor: num(r.valor), dias: num(r.dias),
+      guia: r.guia, autorizacao: r.autorizacao, validade: r.validade, motivo: r.motivo, pendenciaDesde: r.pendencia_desde, observacao: r.obs,
+    })),
+  }
+}
+
+async function pendencias(f: Filtros) {
+  const [grupos, evolucao] = await Promise.all([
+    // Cada linha leva apenas a dimensão agrupada, a quantidade e o valor.
+    prisma.$queryRaw<Array<{ nivel: number; chave: string | null; sem_guia: boolean; sem_autorizacao: boolean; vencida: boolean; dias: number; exames: bigint; valor: number }>>`
+      SELECT GROUPING(data, convenio, modalidade, procedimento, motivo) AS nivel,
+        COALESCE(data, convenio, modalidade, procedimento, motivo) AS chave,
+        sem_guia, sem_autorizacao, vencida, dias, COUNT(*) AS exames, SUM(valor) AS valor
+      FROM (
+        SELECT data, convenio, modalidade, procedimento, motivo, dias, valor,
+          guia IS NULL AS sem_guia, autorizacao IS NULL AS sem_autorizacao,
+          COALESCE(validade < data, false) AS vencida
+        FROM (${basePendente(f)}) p
+      ) g
+      GROUP BY GROUPING SETS ((data, dias), (convenio), (modalidade), (procedimento),
+                              (motivo, sem_guia, sem_autorizacao, vencida))`,
     // Evolução: produção de convênio ainda sem fatura no fim de cada um dos últimos 12 meses (exames de até 1 ano).
     prisma.$queryRaw<Array<{ mes: string; exames: bigint; valor: number }>>`
       WITH meses AS (
@@ -187,13 +221,10 @@ async function pendencias(f: z.infer<typeof filtrosPend>) {
   ])
   return {
     periodo: { inicio: f.inicio, fim: f.fim },
-    exames: lista.map(r => ({
-      cdExame: Number(r.cd_exame), cdAtendimento: Number(r.cd_atendimento), data: r.data,
-      cdConvenio: r.cd_convenio === null ? null : Number(r.cd_convenio), convenio: r.convenio, cdModalidade: r.cd_modalidade === null ? null : Number(r.cd_modalidade), modalidade: r.modalidade,
-      cdProcedimento: r.cd_procedimento === null ? null : Number(r.cd_procedimento), procedimento: r.procedimento, valor: num(r.valor), dias: num(r.dias),
-      guia: r.guia, autorizacao: r.autorizacao, validade: r.validade, motivo: r.motivo, pendenciaDesde: r.pendencia_desde, observacao: r.obs,
+    grupos: grupos.map(g => ({
+      nivel: Number(g.nivel), chave: g.chave, dias: num(g.dias), exames: Number(g.exames), valor: num(g.valor),
+      semGuia: g.sem_guia, semAutorizacao: g.sem_autorizacao, vencida: g.vencida,
     })),
-    limite: 20000,
     evolucao: evolucao.map(x => ({ mes: x.mes, exames: num(x.exames), valor: num(x.valor) })),
     atualizadoEm: new Date().toISOString(),
   }
@@ -214,15 +245,9 @@ async function opcoes() {
   return { convenios: l(conv), modalidades: l(mod), procedimentos: l(proc) }
 }
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
+const cache = cacheAnalitico(30)
 export async function comCache<T>(chave: string, atualizar: boolean, calc: () => Promise<T>) {
-  const g = cache.get(chave)
-  if (!atualizar && g && g.expira > Date.now()) return g.valor as T
-  const valor = await calc()
-  cache.delete(chave)
-  cache.set(chave, { expira: Date.now() + 10 * 60_000, valor })
-  while (cache.size > 30) cache.delete(cache.keys().next().value as string)
-  return valor
+  return cache.consultar(chave, 10 * 60_000, atualizar, calc)
 }
 export const erro = (err: unknown) => `Erro ao consultar o faturamento: ${err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err)}`
 
@@ -233,8 +258,15 @@ export async function faturamentoRoutes(fastify: FastifyInstance) {
     try { return await comCache(`r|${JSON.stringify({ ...p.data, atualizar: undefined })}`, Boolean(p.data.atualizar), () => resumo(p.data)) }
     catch (err) { request.log.error({ err }, 'faturamento resumo'); return reply.code(500).send({ error: erro(err) }) }
   })
+  fastify.get('/clinux/faturamento/pendencias/lista', async (request, reply) => {
+    const f = filtros.safeParse(request.query)
+    const q = filtrosLista.safeParse(request.query)
+    if (!f.success || !q.success) return reply.code(400).send({ error: 'Filtros inválidos.' })
+    reply.header('Cache-Control', 'private, no-store')
+    return listarPendencias(f.data, q.data)
+  })
   fastify.get('/clinux/faturamento/pendencias', async (request, reply) => {
-    const p = filtrosPend.safeParse(request.query)
+    const p = filtros.safeParse(request.query)
     if (!p.success) return reply.code(400).send({ error: 'Filtros inválidos.' })
     try { return await comCache(`p|${JSON.stringify({ ...p.data, atualizar: undefined })}`, Boolean(p.data.atualizar), () => pendencias(p.data)) }
     catch (err) { request.log.error({ err }, 'faturamento pendências'); return reply.code(500).send({ error: erro(err) }) }

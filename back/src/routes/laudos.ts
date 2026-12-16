@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { lerConfigAnalise, type ConfigAnalise } from '../lib/config-analises'
 import { realizado } from '../lib/realizado-sql'
 
@@ -24,6 +24,9 @@ import { realizado } from '../lib/realizado-sql'
 // Revisão e retificação de laudo são procedimentos próprios (configuráveis em "Configurar analíticos"). Elas são
 // atribuídas ao médico do laudo corrigido: o último exame assinado do mesmo paciente, na mesma modalidade, até 1 ano
 // antes. Sem esse laudo anterior, ficam com o médico do próprio exame de revisão/retificação.
+// Reconvocação = exame lançado num convênio de reconvocação (configurável; padrão: convênio com "RECONVOCA" no nome).
+// Segue a mesma regra de atribuição: vai para o médico do exame original (último laudo do paciente na modalidade).
+// Se o procedimento for de revisão/retificação, vale o procedimento. O convênio de reconvocação nunca é excluído.
 // O mínimo de exames da configuração tira o par médico × modalidade com poucos laudos nos ÚLTIMOS 90 DIAS (até o fim
 // do período), só dos laudos finalizados: pendentes sempre contam — medido numa janela fixa para não cortar todo mundo quando o período escolhido é curto (ex.: 1 dia).
 
@@ -45,7 +48,7 @@ function tempoLaudo(horas: number | null) {
   return horas <= LIMITE_HORAS ? arred(horas) : null
 }
 
-type Tipo = 'laudo' | 'revisao' | 'retificacao'
+type Tipo = 'laudo' | 'revisao' | 'retificacao' | 'reconvocacao'
 type Linha = {
   cd_exame: number; cd_atendimento: number; cd_paciente: number | null; data: string; data_exame: string; realizado: string | null
   finalizado: boolean; assinado: string | null; prazo: string | null; prazo_recalculado: boolean; horas: number | null; atraso_horas: number | null
@@ -82,6 +85,7 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
         pr.sn_laudar,
         CASE WHEN e.cd_procedimento = ANY(${cfg.procedimentosRevisao}::int[]) THEN 'revisao'
              WHEN e.cd_procedimento = ANY(${cfg.procedimentosRetificacao}::int[]) THEN 'retificacao'
+             WHEN pl.cd_fornecedor = ANY(${cfg.conveniosReconvocacao}::int[]) THEN 'reconvocacao'
              ELSE 'laudo' END AS tipo
       FROM exames e
       JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento
@@ -100,7 +104,7 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
         AND a.cd_medico IS NOT NULL
         AND a.ds_status IS DISTINCT FROM 1 AND ${realizado()}
         AND COALESCE(pr.cd_modalidade, sl.cd_modalidade, 0) <> ALL(${cfg.modalidadesExcluidas}::int[])
-        AND COALESCE(pl.cd_fornecedor, 0) <> ALL(${cfg.conveniosExcluidos}::int[])
+        AND (COALESCE(pl.cd_fornecedor, 0) <> ALL(${cfg.conveniosExcluidos}::int[]) OR pl.cd_fornecedor = ANY(${cfg.conveniosReconvocacao}::int[]))
         AND COALESCE(e.cd_procedimento, 0) <> ALL(${cfg.procedimentosExcluidos}::int[])
     ),
     ex AS (
@@ -146,6 +150,7 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
       FROM atendimentos a2
       JOIN exames e2 ON e2.cd_atendimento = a2.cd_atendimento
       LEFT JOIN procedimentos p2 ON p2.cd_procedimento = e2.cd_procedimento
+      LEFT JOIN planos p2l ON p2l.cd_plano = e2.cd_plano
       WHERE a2.cd_paciente = x.cd_paciente
         AND a2.dt_data <= x.dt_data AND a2.dt_data >= x.dt_data - 365
         AND e2.cd_exame <> x.cd_exame
@@ -153,6 +158,7 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
         AND COALESCE(e2.dt_laudo, e2.dt_assinado) IS NOT NULL
         AND p2.cd_modalidade = x.cd_modalidade
         AND e2.cd_procedimento <> ALL(${correcoes}::int[])
+        AND COALESCE(p2l.cd_fornecedor, 0) <> ALL(${cfg.conveniosReconvocacao}::int[])
       ORDER BY a2.dt_data DESC, COALESCE(e2.dt_laudo, e2.dt_assinado) DESC
       LIMIT 1
     ) orig ON x.tipo <> 'laudo' AND x.cd_paciente IS NOT NULL
@@ -168,10 +174,12 @@ async function volume90(fim: string, cfg: ConfigAnalise) {
     JOIN atendimentos a ON a.cd_atendimento = e.cd_atendimento
     LEFT JOIN procedimentos pr ON pr.cd_procedimento = e.cd_procedimento
     LEFT JOIN salas sl ON sl.cd_sala = a.cd_sala
+    LEFT JOIN planos pl ON pl.cd_plano = e.cd_plano
     WHERE a.dt_data >= ${fim}::date - 89 AND a.dt_data <= ${fim}::date
       AND a.cd_medico IS NOT NULL
       AND COALESCE(e.dt_laudo, e.dt_assinado, e.dt_publicado) IS NOT NULL
       AND e.cd_procedimento <> ALL(${[...cfg.procedimentosRevisao, ...cfg.procedimentosRetificacao, ...cfg.procedimentosExcluidos]}::int[])
+      AND COALESCE(pl.cd_fornecedor, 0) <> ALL(${cfg.conveniosReconvocacao}::int[])
     GROUP BY 1, 2`
   return new Map(rows.map(r => [`${Number(r.cd_medico)}|${r.cd_modalidade === null ? '-' : Number(r.cd_modalidade)}`, Number(r.n)]))
 }
@@ -259,7 +267,7 @@ export async function laudosRoutes(fastify: FastifyInstance) {
 
     return {
       periodo: { inicio, fim },
-      config: { minimoExames: cfg.minimoExames, revisao: cfg.procedimentosRevisao.length, retificacao: cfg.procedimentosRetificacao.length },
+      config: { minimoExames: cfg.minimoExames, revisao: cfg.procedimentosRevisao.length, retificacao: cfg.procedimentosRetificacao.length, reconvocacao: cfg.conveniosReconvocacao.length },
       foraPeloMinimo: { exames: base.length - dentro.length, pares: abaixo.size },
       // Laudos sem H. Saída no atendimento: contam, mas ficam sem tempo de laudo.
       semSaida: laudados.filter(l => l.realizado === null).length,

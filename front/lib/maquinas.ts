@@ -63,7 +63,7 @@ export function sessoes(exames: ExameMaq[]): Sessao[] {
   const porPaciente = new Map<string, ExameMaq[]>()
   for (const e of exames.filter(realizado)) {
     const k = e.cdPaciente === null ? `x${e.id}` : String(e.cdPaciente)
-    porPaciente.set(k, [...(porPaciente.get(k) ?? []), e])
+    agrupar(porPaciente, k, e)
   }
   for (const lista of porPaciente.values()) {
     for (const e of [...lista].sort((a, b) => a.inicio! - b.inicio!)) {
@@ -141,7 +141,7 @@ export type Inversao = {
 export function inversoesDoDia(exames: ExameMaq[], porMedico: boolean): Inversao[] {
   const feitos = exames.filter(e => realizado(e) && e.agendado !== null)
   const grupos = new Map<string, ExameMaq[]>()
-  for (const e of feitos) { const k = porMedico ? String(e.cdMedico ?? '-') : '*'; grupos.set(k, [...(grupos.get(k) ?? []), e]) }
+  for (const e of feitos) { const k = porMedico ? String(e.cdMedico ?? '-') : '*'; agrupar(grupos, k, e) }
   const out: Inversao[] = []
   for (const g of grupos.values()) {
     for (const a of g) {
@@ -180,7 +180,7 @@ export function minutosUniao(intervalos: Array<{ inicio: number; fim: number }>)
 export function capacidadeGrade(faixas: FaixaGrade[], aparelhos: number) {
   if (!faixas.length) return null
   const porMedico = new Map<number, FaixaGrade[]>()
-  for (const f of faixas) porMedico.set(f.cdMedico, [...(porMedico.get(f.cdMedico) ?? []), f])
+  for (const f of faixas) agrupar(porMedico, f.cdMedico, f)
   const soma = [...porMedico.values()].reduce((t, l) => t + minutosUniao(l), 0)
   const coberto = minutosUniao(faixas)
   return { minutos: Math.min(soma, aparelhos * coberto), abre: Math.min(...faixas.map(f => f.inicio)), fecha: Math.max(...faixas.map(f => f.fim)) }
@@ -207,19 +207,30 @@ export type Analise = { salas: ResumoSala[]; paradas: Parada[]; inversoes: Inver
 
 const vazioParado = (): Record<MotivoParada, number> => ({ esperando: 0, atrasado: 0, falta: 0, vazia: 0, outro: 0 })
 
+export function atrasoMedianoGeral(exames: ExameMaq[]) {
+  return mediana(nums(exames.filter(realizado).map(atrasoAgenda)))
+}
+
+function agrupar<K, T>(mapa: Map<K, T[]>, chave: K, item: T) {
+  const grupo = mapa.get(chave)
+  if (grupo) grupo.push(item)
+  else mapa.set(chave, [item])
+}
+
 export function analisar(exames: ExameMaq[], p: Params, grade: FaixaGrade[] = []): Analise {
   const porSala = new Map<number, ExameMaq[]>()
-  for (const e of exames) porSala.set(e.cdSala, [...(porSala.get(e.cdSala) ?? []), e])
+  for (const e of exames) agrupar(porSala, e.cdSala, e)
   const gradeSala = new Map<number, Map<string, FaixaGrade[]>>()
   for (const f of grade) {
+    if (!porSala.has(f.cdSala)) porSala.set(f.cdSala, [])
     if (!gradeSala.has(f.cdSala)) gradeSala.set(f.cdSala, new Map())
     const m = gradeSala.get(f.cdSala)!
-    m.set(f.data, [...(m.get(f.data) ?? []), f])
+    agrupar(m, f.data, f)
   }
   const salas: ResumoSala[] = [], paradas: Parada[] = [], inversoes: Inversao[] = []
   for (const [cdSala, lista] of porSala) {
     const dias = new Map<string, ExameMaq[]>()
-    for (const e of lista) dias.set(e.data, [...(dias.get(e.data) ?? []), e])
+    for (const e of lista) agrupar(dias, e.data, e)
     const gd = gradeSala.get(cdSala) ?? new Map<string, FaixaGrade[]>()
     // Dias com grade e sem nenhum exame também contam (máquina disponível e não usada).
     for (const d of gd.keys()) if (!dias.has(d)) dias.set(d, [])
@@ -262,7 +273,7 @@ export function analisar(exames: ExameMaq[], p: Params, grade: FaixaGrade[] = []
     const noHorario = clin.filter(v => v <= p.tolerancia).length
     const inv = inversoes.filter(x => x.cdSala === cdSala)
     salas.push({
-      cdSala, cdModalidade: lista[0].cdModalidade, aparelhos, dias: dias.size,
+      cdSala, cdModalidade: lista[0]?.cdModalidade ?? null, aparelhos, dias: dias.size,
       agendados: lista.length, faltas: lista.filter(e => !compareceu(e)).length, realizados: feitos.length,
       medidos: clin.length, noHorario, pctNoHorario: clin.length ? (noHorario / clin.length) * 100 : null,
       atrasoMediano: mediana(nums(feitos.map(atrasoAgenda))), atrasoClinicaMedio: media(clin), aberturaMedia: media(aberturas),
@@ -281,7 +292,7 @@ export function analisar(exames: ExameMaq[], p: Params, grade: FaixaGrade[] = []
 /** Atraso ao longo do dia: por hora do agendamento. */
 export function porHora(exames: ExameMaq[], tolerancia: number) {
   const m = new Map<number, ExameMaq[]>()
-  for (const e of exames.filter(realizado)) if (e.agendado !== null) { const h = Math.floor(e.agendado / 60); m.set(h, [...(m.get(h) ?? []), e]) }
+  for (const e of exames.filter(realizado)) if (e.agendado !== null) { const h = Math.floor(e.agendado / 60); agrupar(m, h, e) }
   return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([hora, l]) => {
     const clin = nums(l.map(atrasoClinica))
     return {
@@ -310,7 +321,7 @@ export function etapas(exames: ExameMaq[]) {
 /** Duração real na sala × tamanho da vaga, por procedimento. */
 export function duracaoPorProcedimento(exames: ExameMaq[], tolerancia: number) {
   const m = new Map<number, ExameMaq[]>()
-  for (const e of exames.filter(realizado)) if (e.cdProcedimento !== null) m.set(e.cdProcedimento, [...(m.get(e.cdProcedimento) ?? []), e])
+  for (const e of exames.filter(realizado)) if (e.cdProcedimento !== null) agrupar(m, e.cdProcedimento, e)
   return [...m.entries()].map(([cdProcedimento, l]) => {
     const d = nums(l.map(duracao)), v = nums(l.map(vaga))
     const pares = l.filter(e => duracao(e) !== null && vaga(e) !== null)

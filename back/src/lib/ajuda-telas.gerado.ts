@@ -400,6 +400,39 @@ export const TELAS: TelaGerada[] = [
     ]
   },
   {
+    "href": "/dashboard/perfil",
+    "menu": "Perfil dos pacientes",
+    "titulo": "Perfil dos pacientes",
+    "descricao": "Exames mais realizados, sexo e idade dos pacientes atendidos (pirâmide etária), com filtro por modalidade e convênio.",
+    "permissao": "DASHBOARD",
+    "area": "analiticos",
+    "caminho": "Analíticos › Recepção › Perfil dos pacientes",
+    "paineis": [
+      {
+        "titulo": "Sexo dos pacientes",
+        "subtitulo": "Cada paciente conta uma vez no período. Clique para ver os exames de cada sexo."
+      },
+      {
+        "titulo": "Idade dos pacientes",
+        "subtitulo": "Pirâmide por faixa: feminino à esquerda, masculino à direita (idade no primeiro exame do período). Clique numa faixa para filtrar."
+      },
+      {
+        "titulo": "Exames mais realizados",
+        "subtitulo": null
+      },
+      {
+        "titulo": "Por modalidade",
+        "subtitulo": null
+      }
+    ],
+    "kpis": [
+      "Pacientes atendidos",
+      "Sexo que mais atendemos",
+      "Faixa de idade que mais vem",
+      "Idade típica"
+    ]
+  },
+  {
     "href": "/faturamento",
     "menu": "Visão geral do faturamento",
     "titulo": "Visão geral do faturamento",
@@ -1066,7 +1099,7 @@ export const TELAS: TelaGerada[] = [
     "href": "/repasse",
     "menu": "Produtividade e repasse médico",
     "titulo": "Produtividade e repasse médico",
-    "descricao": "Exames de cada médico executor por modalidade, repasse já calculado pelo Clinux e previsão do que ainda falta calcular.",
+    "descricao": "Exames de cada médico executor por modalidade e por convênio, repasse já calculado pelo Clinux e previsão do que ainda falta calcular.",
     "permissao": "REPASSE",
     "area": "analiticos",
     "caminho": "Analíticos › Financeiro › Produtividade e repasse médico",
@@ -1074,13 +1107,19 @@ export const TELAS: TelaGerada[] = [
       {
         "titulo": "Repasse calculado por mês",
         "subtitulo": "12 meses até o fim do período, com os filtros aplicados. O mês corrente ainda não está todo calculado."
+      },
+      {
+        "titulo": "Exames por convênio",
+        "subtitulo": null
       }
     ],
     "kpis": [
       "Exames realizados",
       "Repasse calculado",
       "Previsão (a calcular)",
-      "Total estimado a receber"
+      "Total estimado a receber",
+      "Vales (Débitos do Médico)",
+      "Líquido estimado"
     ]
   },
   {
@@ -1189,7 +1228,7 @@ export const TELAS: TelaGerada[] = [
       },
       {
         "titulo": "Médicos",
-        "subtitulo": "Laudos do médico (exame) — revisões e retificações vão para o médico do laudo corrigido."
+        "subtitulo": "Laudos do médico (exame) — revisões, retificações e reconvocações vão para o médico do exame original."
       },
       {
         "titulo": "Revisões de laudo por médico",
@@ -1198,6 +1237,14 @@ export const TELAS: TelaGerada[] = [
       {
         "titulo": "Retificações de laudo por médico",
         "subtitulo": "Laudos que precisaram ser corrigidos."
+      },
+      {
+        "titulo": "Reconvocações por médico",
+        "subtitulo": "Pacientes chamados de volta (exame lançado no convênio de reconvocação), contados para o médico do exame original."
+      },
+      {
+        "titulo": "Reconvocações por modalidade",
+        "subtitulo": "Em quais modalidades os pacientes mais voltam."
       },
       {
         "titulo": "Modalidades",
@@ -1218,7 +1265,8 @@ export const TELAS: TelaGerada[] = [
       "Tempo típico de laudo",
       "Entregues no prazo",
       "Revisões de laudo",
-      "Retificações de laudo"
+      "Retificações de laudo",
+      "Reconvocações"
     ]
   },
   {

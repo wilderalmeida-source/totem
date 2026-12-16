@@ -113,3 +113,40 @@ test('produtividade: dias úteis e percentual no prazo; demonstrativo pendente; 
   const o = ordenarVerificacoes([v('a', 'baixa', 5, 999), v('b', 'alta', 0, 0), v('c', 'media', 1, 10), v('d', 'alta', 2, 5)]);
   assert.deepEqual([...o.map(x => x.id)], ['d', 'c', 'a', 'b']);
 });
+
+test('totais de pendências e CSV cobrem mais de 20 mil exames', async () => {
+  const { consolidarPendencias, exportarPaginas } = load();
+  const dados = { dias: 45, exames: 20001, valor: 40002 };
+  const resumo = consolidarPendencias([{ ...dados, nivel: 15, chave: '2026-10-01' },
+    { ...dados, nivel: 30, chave: 'AUTORIZAÇÃO', semGuia: true }]);
+  assert.equal(resumo.exames, 20001);
+  assert.equal(resumo.valor, 40002);
+  assert.equal(resumo.diasMedios, 45);
+  assert.equal(resumo.semGuia, 20001);
+  assert.equal(resumo.porTipo[0].exames, 20001);
+  let n = 0;
+  await exportarPaginas(async pagina => ({ pagina, tamanho: 3000, total: 20001,
+    exames: Array.from({length: Math.min(3000, 20001 - n)}, (_, i) => ({cdExame: n + i})) }), l => { n += l.length; });
+  assert.equal(n, 20001);
+  await assert.rejects(exportarPaginas(async pagina => ({ pagina, tamanho: 1, total: 2, exames: [{cdExame: 1}] }), () => {}), /alterada/);
+});
+
+test('botão Atualizar ignora o cache apenas na consulta que segue o clique', () => {
+  let versao = 0;
+  const ref = { current: 0 };
+  const react = {
+    useState: () => [versao, fn => { versao = fn(versao); }],
+    useRef: () => ref,
+    useCallback: fn => fn,
+  };
+  const { useAtualizacaoManual } = carregar('hooks/useAtualizacaoManual.ts', { react });
+  const [inicial, clicar] = useAtualizacaoManual();
+  assert.equal(inicial(), false);
+  for (let i = 0; i < 2; i++) {
+    clicar();
+    const [consumir] = useAtualizacaoManual();
+    assert.equal(consumir(), true);
+    assert.equal(consumir(), false);
+    assert.equal(useAtualizacaoManual()[0](), false);
+  }
+});

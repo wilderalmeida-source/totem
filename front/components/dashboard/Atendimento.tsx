@@ -1,5 +1,7 @@
 "use client";
 
+import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Ban, CalendarClock, CalendarDays, CalendarRange, CheckCircle2, Clock, Gauge, Hourglass, Layers, PlusCircle, RefreshCw, Stethoscope,
@@ -53,13 +55,13 @@ export default function DashboardAtendimento() {
   const [dados, setDados] = useState<Resposta | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [forcar, setForcar] = useState(0);
+  const [forcar, atualizar] = useAtualizacaoManual();
   const [visao, setVisao] = useState<"modalidade" | "sala" | "medico" | "convenio" | "funcionario">("modalidade");
 
   useEffect(() => {
     let vivo = true;
     setCarregando(true);
-    const qs = new URLSearchParams({ inicio, fim, ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, String(v)])), ...(forcar ? { atualizar: "1" } : {}) });
+    const qs = new URLSearchParams({ inicio, fim, ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, String(v)])), ...(forcar() ? { atualizar: "1" } : {}) });
     fetch(`/api/backend/clinux/dashboard/atendimento?${qs}`, { cache: "no-store" }).then(async r => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Não foi possível carregar o atendimento.");
@@ -116,7 +118,7 @@ export default function DashboardAtendimento() {
           </div>
           <div className="flex items-center gap-3 text-sm text-slate-500">
             {dados && <span>Atualizado às {new Date(dados.atualizadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
-            <button onClick={() => setForcar(n => n + 1)} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
+            <button onClick={() => atualizar()} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
           </div>
         </header>
 
@@ -142,7 +144,7 @@ export default function DashboardAtendimento() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Kpi titulo="Vagas na agenda" valor={t.vagas === null ? "—" : fmtN(t.vagas)} icone={CalendarDays} variacao={null} detalhe={t.vagas === null ? "vagas não têm convênio: tire o filtro de convênio" : `${fmtN(Math.max(0, t.vagas - t.agendados))} sem paciente`} destaque={COR.primaria} />
               <Kpi titulo="Agendados" valor={fmtN(t.agendados)} icone={CalendarClock} variacao={null} detalhe={`${fmtN(t.encaixes)} encaixes · ${fmtN(t.futuros + t.aguardando)} ainda por vir`} destaque={COR.primaria} />
-              <Kpi titulo="Taxa de ocupação" valor={fmtP(t.ocupacao)} icone={Gauge} variacao={null} detalhe="agendados ÷ vagas (encaixes podem passar de 100%)" destaque={COR.secundaria} />
+              <Kpi titulo="Taxa de ocupação" valor={fmtP(t.ocupacao)} icone={Gauge} variacao={null} detalhe="agendados na grade ÷ vagas (encaixes não ocupam vaga)" destaque={COR.secundaria} />
               <Kpi titulo="Taxa de comparecimento" valor={fmtP(t.comparecimento)} icone={UserCheck} variacao={null} detalhe="só dias encerrados (hoje e futuro fora)" destaque={COR.ok} />
               <Kpi titulo="Compareceram" valor={fmtN(t.compareceram)} icone={CheckCircle2} variacao={null} detalhe={`${fmtN(t.pacientes)} pacientes · ${fmtN(t.examesRealizados)} exames`} destaque={COR.ok} />
               <Kpi titulo="Faltas" valor={fmtN(t.faltas)} icone={UserX} variacao={null} detalhe={`${fmtP(t.faltasPct)} dos agendados de dias encerrados`} destaque={COR.critico} />
@@ -235,7 +237,7 @@ export default function DashboardAtendimento() {
 
             <p className="flex items-start gap-2 text-xs text-slate-400"><Stethoscope size={14} className="mt-0.5 shrink-0" />
               Compareceu = paciente fez ficha, entrada ou saída, ou algum exame já está numa fatura (mesma regra de “realizado” do faturamento). Falta = agendado para um dia que já passou sem comparecer.
-              Cancelado = cancelado no Clinux. Encaixe = atendimento marcado como extra. Vagas = grade de horários do Clinux. Médicos, modalidades e convênios tirados em “Configurar analíticos &gt; Máquinas e agenda” ficam fora.
+              Cancelado = cancelado no Clinux. Encaixe = atendimento sem horário da grade no Clinux (sem cd_horario): entra nos agendados, mas não na ocupação nem nas vagas livres. Vagas = grade de horários do Clinux. Médicos, modalidades e convênios tirados em “Configurar analíticos &gt; Máquinas e agenda” ficam fora.
             </p>
           </div>
         )}

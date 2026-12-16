@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { CAMPOS, colunas, type OrigemErro, type Tradutor } from '../lib/erros-campos'
 import { FICHA_MAXIMA_MIN, colunasComuns, dentroDaAnalise, fichasCte, joinsComuns, senhasCte, type ColunasFiltro } from './desempenho'
@@ -171,8 +172,7 @@ async function traduzirCodigos(rows: LogRow[]) {
 
 // Cache da resposta: a consulta varre o log do Clinux e é pesada. Período que já terminou quase não muda
 // (30 min); período que inclui hoje vale 5 min. O botão "Atualizar" da tela manda ?atualizar=1 e ignora o cache.
-const cache = new Map<string, { expira: number; valor: unknown }>()
-const MAX_CACHE = 24
+const cache = cacheAnalitico(24)
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 export async function errosRoutes(fastify: FastifyInstance) {
@@ -184,14 +184,8 @@ export async function errosRoutes(fastify: FastifyInstance) {
     // Modalidades, médicos e convênios fora da análise: tela "Configurar analíticos" (padrão: MIGRAÇÃO e CRI fora).
     const cfg = await lerConfigAnalise('erros')
     const chave = `${inicio}|${fim}|${JSON.stringify(cfg)}`
-    const guardado = cache.get(chave)
     const forcar = (request.query as { atualizar?: string }).atualizar === '1'
-    if (guardado && !forcar && Date.now() < guardado.expira) return guardado.valor
-    const valor = await calcular(inicio, fim, cfg)
-    cache.delete(chave)
-    cache.set(chave, { expira: Date.now() + (fim < hojeIso() ? 30 : 5) * 60_000, valor })
-    while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value as string)
-    return valor
+    return cache.consultar(chave, (fim < hojeIso() ? 30 : 5) * 60_000, forcar, () => calcular(inicio, fim, cfg))
   })
 }
 

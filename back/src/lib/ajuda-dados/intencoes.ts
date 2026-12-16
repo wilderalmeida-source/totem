@@ -1,6 +1,7 @@
-import { prisma } from '../../../config/prismaDB'
+import { prisma } from '../../../config/prismaAnalitico'
 import { Prisma } from '../../../prisma/app/generated/prisma/client'
 import { realizado } from '../realizado-sql'
+import { ajustesMedicos, somarAjustes } from '../debitos-medicos'
 import * as C from './consultas'
 import { minimoAtendentes, simularHora } from './erlang'
 import {
@@ -80,7 +81,7 @@ const INTENCOES: Intencao[] = [
       }
     },
   },
-  // 2. Quanto cada médico vai receber (repasse calculado + previsão − possíveis vales).
+  // 2. Quanto cada médico vai receber (repasse calculado + previsão + créditos − vales do "Débitos do Médico").
   {
     id: 'repasse', permissoes: ['REPASSE'],
     casa: q => /\b(repasse|honorario|vales?|adiantamento)\b/.test(q) || (/\b(receber|recebe|ganhar|ganha|pagar|pago)\b/.test(q) && /\b(medic|dr|dra|doutor|doutora|cada um)/.test(q) && !/\bconvenio/.test(q)),
@@ -89,25 +90,28 @@ const INTENCOES: Intencao[] = [
       const { medico, ambiguos } = medicoDaPergunta(p)
       if (ambiguos.length > 1) return respostaAmbigua('repasse', 'Repasse médico', ambiguos)
       const rows = (await C.repassePorMedico(per, medico?.id)).filter(r => r.exames > 0)
-      const vales = await C.possiveisVales(per, rows.map(r => r.medico)).catch(() => new Map<number, number>())
-      const linhas = rows.map(r => { const bruto = r.calculado + r.previsao, v = vales.get(r.medico) ?? 0; return { ...r, bruto, vale: v, liquido: bruto - v } })
+      const ajustes = somarAjustes(await ajustesMedicos(per.inicio, per.fim, rows.map(r => r.medico)).catch(() => []))
+      const linhas = rows.map(r => {
+        const bruto = r.calculado + r.previsao, a = ajustes.get(r.medico), v = a?.debitos ?? 0, cr = a?.creditos ?? 0
+        return { ...r, bruto, vale: v, credito: cr, liquido: bruto + cr - v }
+      })
         .sort((a, b) => b.bruto - a.bruto)
-      const tot = linhas.reduce((s, r) => ({ bruto: s.bruto + r.bruto, vale: s.vale + r.vale }), { bruto: 0, vale: 0 })
+      const tot = linhas.reduce((s, r) => ({ bruto: s.bruto + r.bruto, vale: s.vale + r.vale, liquido: s.liquido + r.liquido }), { bruto: 0, vale: 0, liquido: 0 })
       const avisos = [
         'Bruto = repasse já calculado pelo Clinux + previsão dos exames ainda sem repasse (percentual que o médico recebeu na modalidade nos 180 dias anteriores), igual à tela de repasse.',
-        'Vales: ainda não confirmamos como são lançados no Clinux. A coluna mostra POSSÍVEIS vales (pagamentos ao fornecedor do médico com VALE ou ADIANT na conta ou no histórico) e precisa ser conferida.',
+        'Vales = lançamentos da tela "Débitos do Médico" do Clinux e créditos = "Créditos do Médico", pela data do lançamento dentro do período. Líquido = bruto + créditos − vales.',
       ]
       if (linhas.some(r => r.semBase)) avisos.push('Alguns exames não têm percentual de base para a previsão: o valor deles ficou fora.')
       return {
         intencao: 'repasse', titulo: 'Quanto cada médico vai receber',
         entendi: [`Período: ${per.rotulo} (data do exame)`, ...(medico ? [`Médico: ${medico.nome}`] : [])],
         resumo: linhas.length === 0 ? `Nenhum exame realizado ${per.rotulo}${medico ? ` por ${medico.nome}` : ''}.`
-          : medico ? `${medico.nome}: ${reais(linhas[0].bruto)} bruto ${per.rotulo}${linhas[0].vale ? `, ${reais(linhas[0].vale)} em possíveis vales, líquido estimado ${reais(linhas[0].liquido)}` : ''}.`
-          : `${linhas.length} médicos: ${reais(tot.bruto)} bruto ${per.rotulo}${tot.vale ? `, ${reais(tot.vale)} em possíveis vales, líquido estimado ${reais(tot.bruto - tot.vale)}` : ''}.`,
+          : medico ? `${medico.nome}: ${reais(linhas[0].bruto)} bruto ${per.rotulo}${linhas[0].vale || linhas[0].credito ? `, ${reais(linhas[0].vale)} em vales${linhas[0].credito ? ` e ${reais(linhas[0].credito)} em créditos` : ''}, líquido estimado ${reais(linhas[0].liquido)}` : ''}.`
+          : `${linhas.length} médicos: ${reais(tot.bruto)} bruto ${per.rotulo}${tot.vale ? `, ${reais(tot.vale)} em vales` : ''}, líquido estimado ${reais(tot.liquido)}.`,
         tabela: linhas.length ? {
-          colunas: ['Médico', 'Exames', 'Calculado', 'Previsão', 'Bruto', 'Possíveis vales', 'Líquido estimado'],
-          formatos: ['texto', 'numero', 'reais', 'reais', 'reais', 'reais', 'reais'],
-          linhas: linhas.map(r => [r.nome, r.exames, r.calculado, r.previsao, r.bruto, r.vale, r.liquido]),
+          colunas: ['Médico', 'Exames', 'Calculado', 'Previsão', 'Bruto', 'Vales', 'Créditos', 'Líquido estimado'],
+          formatos: ['texto', 'numero', 'reais', 'reais', 'reais', 'reais', 'reais', 'reais'],
+          linhas: linhas.map(r => [r.nome, r.exames, r.calculado, r.previsao, r.bruto, r.vale, r.credito, r.liquido]),
         } : undefined,
         avisos, href: '/repasse',
       }

@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { competencia, parcelas, semAjuste } from '../lib/financeiro-sql'
 
@@ -254,8 +255,7 @@ async function calcular(inicio: string, fim: string) {
   }
 }
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
-const MAX_CACHE = 12
+const cache = cacheAnalitico(12)
 
 export async function financeiroRoutes(fastify: FastifyInstance) {
   fastify.get('/clinux/financeiro/resumo', async (request, reply) => {
@@ -263,14 +263,8 @@ export async function financeiroRoutes(fastify: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Filtros inválidos.' })
     const { inicio, fim, atualizar } = parsed.data
     const chave = `${inicio}|${fim}`
-    const guardado = cache.get(chave)
-    if (!atualizar && guardado && guardado.expira > Date.now()) return guardado.valor
     try {
-      const valor = await calcular(inicio, fim)
-      cache.delete(chave)
-      cache.set(chave, { expira: Date.now() + 10 * 60_000, valor })
-      while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value as string)
-      return valor
+      return await cache.consultar(chave, 10 * 60_000, Boolean(atualizar), () => calcular(inicio, fim))
     } catch (err) {
       request.log.error({ err }, 'dashboard financeiro')
       const msg = err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err)

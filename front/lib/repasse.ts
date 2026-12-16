@@ -15,9 +15,14 @@ export type RespostaProdutividade = {
   linhas: LinhaRepasse[]; taxas: TaxaRepasse[]
   mensal: Array<{ mes: string; medico: number; exames: number; producao: number; repasse: number; calculados: number }>
   diario: Array<{ dia: string; exames: number; repasse: number }>
-  nomes: { medicos: Record<string, { nome: string; crm: string | null }>; modalidades: Record<string, string> }
+  /** Vales ("Débitos do Médico") e créditos do período, por médico (pela data do lançamento). */
+  ajustes?: Array<{ medico: number; debitos: number; creditos: number; lancamentos: number }>
+  /** Exames de cada médico por convênio (convenio null = exame sem plano/convênio). */
+  convenios?: ConvenioMedico[]
+  nomes: { medicos: Record<string, { nome: string; crm: string | null }>; modalidades: Record<string, string>; convenios?: Record<string, string> }
   atualizadoEm: string
 };
+export type ConvenioMedico = { medico: number; convenio: number | null; exames: number; finalizados: number; producao: number; repasse: number };
 export type ExameRepasse = {
   cdExame: number; data: string; paciente: string | null; procedimento: string | null; modalidade: number | null; convenio: string | null
   vlConvenio: number; vlParticular: number; rpConvenio: number; rpParticular: number; calculado: boolean; finalizado: boolean
@@ -115,4 +120,52 @@ export function totais(grupos: Grupo[]) {
     pendentesFinalizados: s.pendentesFinalizados + g.pendentesFinalizados, lancados: s.lancados + g.lancados, semBase: s.semBase + g.semBase,
   }), { exames: 0, finalizados: 0, producao: 0, repasse: 0, previsao: 0, calculados: 0, pendentes: 0, pendentesFinalizados: 0, lancados: 0, semBase: 0 });
   return { ...t, total: Math.round((t.repasse + t.previsao) * 100) / 100 };
+}
+
+export type AjusteMedico = {
+  tipo: "debito" | "credito"; codigo: number; medico: number; nomeMedico: string | null; data: string | null
+  grupo: string | null; valor: number; observacao: string | null; empresa: string | null
+};
+
+export type CelulaConvenio = { exames: number; producao: number; repasse: number };
+export type ColunaConvenio = { chave: string; convenio: number | null; exames: number; producao: number; outros?: number[] };
+export type MatrizConvenios = {
+  colunas: ColunaConvenio[]
+  linhas: Array<{ medico: number; exames: number; producao: number; celulas: Record<string, CelulaConvenio> }>
+  total: { exames: number; producao: number }
+};
+
+/**
+ * Matriz médico × convênio. Colunas: os `limite` convênios com mais exames no período e, se sobrar,
+ * "outros" (soma dos demais). Exames sem convênio ficam numa coluna própria ("sem"). Linhas por exames (desc).
+ */
+export function matrizConvenios(lista: ConvenioMedico[], limite = 8): MatrizConvenios {
+  const porConv = new Map<string, ColunaConvenio>();
+  for (const r of lista) {
+    const k = r.convenio === null ? "sem" : String(r.convenio);
+    const c = porConv.get(k) ?? { chave: k, convenio: r.convenio, exames: 0, producao: 0 };
+    c.exames += r.exames; c.producao += r.producao; porConv.set(k, c);
+  }
+  const ordem = (a: { exames: number; producao: number }, b: { exames: number; producao: number }) => b.exames - a.exames || b.producao - a.producao;
+  const comConv = [...porConv.values()].filter(c => c.convenio !== null).sort(ordem);
+  const topo = comConv.slice(0, limite), resto = comConv.slice(limite);
+  const destino = new Map<string, string>(topo.map(c => [c.chave, c.chave]));
+  const colunas: ColunaConvenio[] = [...topo];
+  if (resto.length) {
+    colunas.push({ chave: "outros", convenio: null, exames: resto.reduce((s, c) => s + c.exames, 0), producao: resto.reduce((s, c) => s + c.producao, 0), outros: resto.map(c => c.convenio as number) });
+    for (const c of resto) destino.set(c.chave, "outros");
+  }
+  const sem = porConv.get("sem");
+  if (sem) { colunas.push(sem); destino.set("sem", "sem"); }
+  const linhas = new Map<number, MatrizConvenios["linhas"][number]>();
+  for (const r of lista) {
+    const l = linhas.get(r.medico) ?? { medico: r.medico, exames: 0, producao: 0, celulas: {} };
+    const k = destino.get(r.convenio === null ? "sem" : String(r.convenio))!;
+    const c = l.celulas[k] ?? { exames: 0, producao: 0, repasse: 0 };
+    c.exames += r.exames; c.producao += r.producao; c.repasse += r.repasse;
+    l.celulas[k] = c; l.exames += r.exames; l.producao += r.producao;
+    linhas.set(r.medico, l);
+  }
+  const ls = [...linhas.values()].sort(ordem);
+  return { colunas, linhas: ls, total: { exames: ls.reduce((s, l) => s + l.exames, 0), producao: ls.reduce((s, l) => s + l.producao, 0) } };
 }

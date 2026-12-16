@@ -88,3 +88,10 @@ test('picos por setor: média na mesma base de dias, top 3 e filtro por dia da s
     { servico: 'entrega', total: 0, mediaDia: 0, picos: [] },
   ] });
 });
+
+test('um único dia conserva a mediana por hora', () => {
+  const dia = '2026-11-02';
+  const d = calcularEspera([1,2,30].map(v => reg(dia, '08:05:00', v)), [], { inicio: dia, fim: dia, metaMinutos: 15 });
+  assert.equal(d.porHora[0].mediana, 2);
+  assert.equal(d.porHora[0].media, 11);
+});

@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { valorGlosa } from '../lib/glosa-sql'
 import { comCache, dataIso, erro, exames, filtros, num, onde, type Filtros } from './faturamento'

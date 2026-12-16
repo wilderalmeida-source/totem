@@ -143,3 +143,18 @@ test('grade: capacidade soma medicos ate o limite de aparelhos, ociosidade na ab
   // Sem grade: ocupacao pelo primeiro e ultimo exame.
   assert.equal(mod.analisar(dia, { tolerancia: 15, limiarParada: 10 }).salas[0].ocupacao, 100);
 });
+
+test('mediana geral vem dos exames válidos e inclui sala com grade vazia na capacidade', () => {
+  const exames = [0, 0, 50, 10, 10].map((min, i) => {
+    const e = ex(i < 3 ? '08:00' : '09:00');
+    return { ...e, inicio: e.agendado + min, fim: e.agendado + min + 5 };
+  });
+  assert.equal(mod.atrasoMedianoGeral([...exames, ex('08:00')]), 10);
+  assert.equal(mod.atrasoMedianoGeral([]), null);
+  const grade = [1, 2].map(cdSala => ({ cdSala, data: exames[0].data, inicio: 480, fim: 600, cdMedico: 7 }));
+  const salas = mod.analisar(exames.slice(0, 1), { tolerancia: 10, limiarParada: 5 }, grade).salas;
+  assert.equal(salas.length, 2);
+  assert.equal(salas[1].capacidade, 120);
+  assert.equal(salas[1].ocupacao, 0);
+  assert.equal(salas[1].diasGradeSemExame, 1);
+});

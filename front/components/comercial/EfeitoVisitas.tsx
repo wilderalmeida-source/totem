@@ -1,5 +1,7 @@
 "use client";
 
+import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
+
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Award, Banknote, CalendarCheck, Download, RefreshCw, TrendingUp, UserRound } from "lucide-react";
 import { COR, Kpi, Painel } from "@/components/dashboard/wait-charts";
@@ -19,7 +21,7 @@ export default function EfeitoVisitas() {
   const [equipe, setEquipe] = useState<Array<{ username: string; nome: string }>>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [forcar, setForcar] = useState(0);
+  const [forcar, atualizar] = useAtualizacaoManual();
   const [filtro, setFiltro] = useState<"todos" | Efeito>("todos");
   const desde = useMemo(() => { const d = new Date(); d.setMonth(d.getMonth() - (periodo === "6m" ? 6 : 12)); return d.toISOString().slice(0, 10); }, [periodo]);
 
@@ -27,7 +29,7 @@ export default function EfeitoVisitas() {
   useEffect(() => {
     let vivo = true;
     setCarregando(true);
-    fetch(`/api/backend/clinux/comercial/visitas/efeito?${new URLSearchParams({ desde, ...(forcar ? { atualizar: "1" } : {}) })}`, { cache: "no-store" }).then(async r => {
+    fetch(`/api/backend/clinux/comercial/visitas/efeito?${new URLSearchParams({ desde, ...(forcar() ? { atualizar: "1" } : {}) })}`, { cache: "no-store" }).then(async r => {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Não foi possível carregar.");
       if (vivo) { setDados(j); setErro(""); }
@@ -66,7 +68,7 @@ export default function EfeitoVisitas() {
           </div>
           <div className="flex items-center gap-2">
             <Alternador valor={periodo} onChange={x => setPeriodo(x as typeof periodo)} opcoes={[["6m", "Visitas de 6 meses"], ["12m", "12 meses"]]} />
-            <button onClick={() => setForcar(n => n + 1)} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
+            <button onClick={() => atualizar()} disabled={carregando} className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><RefreshCw size={16} className={carregando ? "animate-spin" : ""} />Atualizar</button>
           </div>
         </header>
         {erro && <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"><AlertTriangle size={18} />{erro}</div>}

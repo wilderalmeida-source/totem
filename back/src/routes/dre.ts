@@ -1,6 +1,7 @@
+import { cacheAnalitico } from '../lib/cache-analitico'
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { competencia } from '../lib/financeiro-sql'
 import { ESTRUTURA_DRE, FOLHAS, FORA, associacaoSchema, lerDreSalva, salvarAssociacoes, sugerirFolha, type ContaClinux } from '../lib/dre'
 import {
@@ -41,7 +42,7 @@ async function associacoes(contas: ContaClinux[]) {
   }
 }
 
-const cache = new Map<string, { expira: number; valor: unknown }>()
+const cache = cacheAnalitico(12)
 
 /** Valores atuais do Clinux por mês de competência e conta. Com centro: só a parte do centro (rateio do título). */
 async function valoresVivos(de: string, ate: string, centro: number | null) {
@@ -121,42 +122,40 @@ export async function dreRoutes(fastify: FastifyInstance) {
     const centroTxt = (request.query as { centro?: string }).centro
     const centro = centroTxt && /^\d+$/.test(centroTxt) ? Number(centroTxt) : null
     const chave = `${de}|${ate}|${centro ?? ''}`
-    const guardado = cache.get(chave)
-    if (!atualizar && guardado && guardado.expira > Date.now()) return guardado.valor
     try {
-      const [vivos, contas, versoes] = await Promise.all([valoresVivos(de, ate, centro), lerContas(), versoesDoPeriodo(de, ate)])
-      const a = await associacoes(contas)
-      const porMes = new Map<string, Versao[]>()
-      for (const v of versoes) porMes.set(v.mes, [...(porMes.get(v.mes) ?? []), v])
-      const fechamentos: Record<string, { status: string; versao: number | null; aguardando: number | null }> = {}
-      for (const [mes, vs] of porMes) {
-        const s = situacao(vs)
-        fechamentos[mes] = { status: s.status, versao: s.aprovada?.versao ?? null, aguardando: s.aguardando?.versao ?? null }
-      }
-      let valores = vivos
-      const mapeamentoMes: Record<string, Versao['mapeamento']> = {}
-      const extras: Array<{ cdConta: number; conta: string; grupo: string | null; despesa: boolean; itens: Array<{ folha: string; pct: number }>; salvo: boolean; ajuste: true }> = []
-      if (centro === null) {
+      return await cache.consultar(chave, 10 * 60_000, Boolean(atualizar), async () => {
+        const [vivos, contas, versoes] = await Promise.all([valoresVivos(de, ate, centro), lerContas(), versoesDoPeriodo(de, ate)])
+        const a = await associacoes(contas)
+        const porMes = new Map<string, Versao[]>()
+        for (const v of versoes) porMes.set(v.mes, [...(porMes.get(v.mes) ?? []), v])
+        const fechamentos: Record<string, { status: string; versao: number | null; aguardando: number | null }> = {}
         for (const [mes, vs] of porMes) {
-          const aprovada = situacao(vs).aprovada
-          if (!aprovada) continue
-          valores = valores.filter(v => v.mes !== mes).concat(aprovada.valores.map(f => ({ mes, cdConta: f.cdConta, valor: f.valor, titulos: f.titulos })))
-          mapeamentoMes[mes] = aprovada.mapeamento
-          for (const aj of aprovada.ajustes) {
-            extras.push({ cdConta: aj.id, conta: `Ajuste posterior: ${aj.descricao}`, grupo: null, despesa: false, itens: [{ folha: aj.folha, pct: 100 }], salvo: true, ajuste: true })
-            valores.push({ mes, cdConta: aj.id, valor: aj.valor, titulos: 0 })
+          const s = situacao(vs)
+          fechamentos[mes] = { status: s.status, versao: s.aprovada?.versao ?? null, aguardando: s.aguardando?.versao ?? null }
+        }
+        let valores = vivos
+        const mapeamentoMes: Record<string, Versao['mapeamento']> = {}
+        const extras: Array<{ cdConta: number; conta: string; grupo: string | null; despesa: boolean; itens: Array<{ folha: string; pct: number }>; salvo: boolean; ajuste: true }> = []
+        if (centro === null) {
+          for (const [mes, vs] of porMes) {
+            const aprovada = situacao(vs).aprovada
+            if (!aprovada) continue
+            valores = valores.filter(v => v.mes !== mes).concat(aprovada.valores.map(f => ({ mes, cdConta: f.cdConta, valor: f.valor, titulos: f.titulos })))
+            mapeamentoMes[mes] = aprovada.mapeamento
+            for (const aj of aprovada.ajustes) {
+              extras.push({ cdConta: aj.id, conta: `Ajuste posterior: ${aj.descricao}`, grupo: null, despesa: false, itens: [{ folha: aj.folha, pct: 100 }], salvo: true, ajuste: true })
+              valores.push({ mes, cdConta: aj.id, valor: aj.valor, titulos: 0 })
+            }
           }
         }
-      }
-      const valor = {
-        de, ate, centro,
-        contas: [...contas.map(c => ({ cdConta: c.cdConta, conta: c.conta, grupo: c.grupo, despesa: c.despesa, itens: a.porConta[c.cdConta].itens, salvo: a.porConta[c.cdConta].salvo })), ...extras],
-        valores, mapeamentoMes, fechamentos,
-        atualizadoEm: new Date().toISOString(),
-      }
-      cache.set(chave, { expira: Date.now() + 10 * 60_000, valor })
-      while (cache.size > 12) cache.delete(cache.keys().next().value as string)
-      return valor
+        const valor = {
+          de, ate, centro,
+          contas: [...contas.map(c => ({ cdConta: c.cdConta, conta: c.conta, grupo: c.grupo, despesa: c.despesa, itens: a.porConta[c.cdConta].itens, salvo: a.porConta[c.cdConta].salvo })), ...extras],
+          valores, mapeamentoMes, fechamentos,
+          atualizadoEm: new Date().toISOString(),
+        }
+        return valor
+      })
     } catch (err) {
       request.log.error({ err }, 'DRE valores')
       const msg = err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err)

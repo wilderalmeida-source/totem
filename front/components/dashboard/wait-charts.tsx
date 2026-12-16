@@ -25,7 +25,7 @@ export type EsperaDashboard = {
   porDia: Array<{ data: string; total: number; media: number; mediana: number; p90: number; percentualMeta: number }>;
   diasComMovimento: number;
   // mediaDia = pacientes por dia em que o setor teve movimento (dias fechados não entram).
-  porHora: Array<{ hora: string; total: number; mediaDia: number; media: number; p90: number }>;
+  porHora: Array<{ hora: string; total: number; mediaDia: number; media: number; mediana: number; p90: number }>;
   porModalidade: Array<{ modalidade: string; total: number; media: number; mediana: number; p90: number; percentualMeta: number }>;
   distribuicao: Array<{ faixa: string; total: number; acimaMeta: boolean }>;
   porTipo: Array<{ tipo: string; total: number; media: number; mediana: number }>;

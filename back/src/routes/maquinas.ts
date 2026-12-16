@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../config/prismaDB'
+import { prisma } from '../../config/prismaAnalitico'
 import { lerConfigAnalise, type ConfigAnalise } from '../lib/config-analises'
 
 // Tela "Máquinas e agenda" (Analíticos → Direção): atraso da agenda, pacientes fora de ordem e máquina parada.
@@ -132,7 +132,7 @@ export async function maquinasRoutes(fastify: FastifyInstance) {
       preparo: num(r.preparo), inicio: num(r.inicio), fim: num(r.fim), saida: num(r.saida),
     }))
     const [salas, modalidades, medicos, tecnicos, procedimentos, pacientes] = await Promise.all([
-      nomes('salas', unicos(exames.map(e => e.cdSala))),
+      nomes('salas', unicos([...exames.map(e => e.cdSala), ...faixas.map(g => Number(g.cd_sala))])),
       nomes('modalidades', unicos(exames.map(e => e.cdModalidade))),
       nomes('medicos', unicos(exames.map(e => e.cdMedico))),
       nomes('funcionarios', unicos(exames.map(e => e.cdTecnico))),

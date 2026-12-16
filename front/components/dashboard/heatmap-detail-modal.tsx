@@ -8,7 +8,7 @@ type Item = {
   cdPaciente: number | null; paciente: string | null; data: string; horaSenha: string; horaSaida: string
   minutos: number; modalidade: string; preferencial: boolean; senha: string;
 };
-type Resposta = { total: number; media: number; itens: Item[] };
+type Resposta = { total: number; acimaMeta: number; media: number; itens: Item[] };
 
 type Props = {
   celula: CelulaCalor;
@@ -26,13 +26,14 @@ export function DetalheCalorModal({ celula, filtros, meta, onFechar }: Props) {
 
   useEffect(() => {
     const controle = new AbortController();
-    const qs = new URLSearchParams({ inicio: filtros.inicio, fim: filtros.fim, servico: filtros.servico, diaSemana: String(celula.diaIndice), hora: String(celula.hora) });
+    setDados(null); setErro("");
+    const qs = new URLSearchParams({ inicio: filtros.inicio, fim: filtros.fim, servico: filtros.servico, diaSemana: String(celula.diaIndice), hora: String(celula.hora), meta: String(meta) });
     if (filtros.modalidade) qs.set("modalidade", filtros.modalidade);
     fetch(`/api/backend/clinux/dashboard/espera/detalhes?${qs}`, { cache: "no-store", signal: controle.signal })
-      .then(async res => { const json = await res.json(); if (!res.ok) throw new Error(json.error ?? "Não foi possível carregar os pacientes."); setDados(json); })
+      .then(async res => { const json = await res.json(); if (!res.ok) throw new Error(json.error ?? "Não foi possível carregar os pacientes."); if (!controle.signal.aborted) setDados(json); })
       .catch(e => { if (!controle.signal.aborted) setErro(e instanceof Error ? e.message : "Não foi possível carregar os pacientes."); });
     return () => controle.abort();
-  }, [celula, filtros]);
+  }, [celula, filtros, meta]);
 
   useEffect(() => {
     const fechar = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); };
@@ -50,7 +51,7 @@ export function DetalheCalorModal({ celula, filtros, meta, onFechar }: Props) {
   }, [dados, busca]);
 
   const maior = dados?.itens[0]?.minutos ?? 0;
-  const acimaMeta = dados?.itens.filter(i => i.minutos > meta).length ?? 0;
+  const acimaMeta = dados?.acimaMeta ?? 0;
   const setor = SETOR_INFO[filtros.servico].concluido;
 
   function exportarCsv() {
@@ -137,7 +138,7 @@ export function DetalheCalorModal({ celula, filtros, meta, onFechar }: Props) {
                 </tbody>
               </table>
             )}
-          {dados && dados.total >= 200 && <p className="mt-3 text-xs text-slate-400">Mostrando as 200 maiores esperas desse horário.</p>}
+          {dados && dados.total > dados.itens.length && <p className="mt-3 text-xs text-slate-400">A lista, a busca e o CSV cobrem as 200 maiores esperas. Os indicadores incluem todos os pacientes desse horário.</p>}
         </div>
       </div>
     </div>

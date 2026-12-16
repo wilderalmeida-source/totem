@@ -21,7 +21,7 @@ export async function PUT(request: NextRequest) {
   if (!(await requirePanelAdmin(request))) return NextResponse.json({ error: 'Não autorizado.' }, { status: 403 })
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Origem inválida.' }, { status: 403 })
   const body = await request.json().catch(() => null)
-  const painel = ['completo', 'primeiro_ultimo', 'abreviado', 'iniciais'], historico = ['primeiro_ultimo', 'abreviado', 'iniciais', 'oculto'], dias = [0, 30, 90, 180, 365]
-  if (!body || !painel.includes(body.painelNome) || !historico.includes(body.historicoNome) || !dias.includes(body.logsRetencaoDias)) return NextResponse.json({ error: 'Opção de privacidade inválida.' }, { status: 400 })
+  const painel = ['completo', 'primeiro_ultimo', 'abreviado', 'iniciais'], historico = ['primeiro_ultimo', 'abreviado', 'iniciais', 'oculto']
+  if (!body || !painel.includes(body.painelNome) || !historico.includes(body.historicoNome) || !Number.isInteger(body.logsRetencaoDias) || body.logsRetencaoDias < 0 || body.logsRetencaoDias > 3650) return NextResponse.json({ error: 'Opção de privacidade inválida.' }, { status: 400 })
   return forward('PUT', { painelNome: body.painelNome, historicoNome: body.historicoNome, logsRetencaoDias: body.logsRetencaoDias })
 }

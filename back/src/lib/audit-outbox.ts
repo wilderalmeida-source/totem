@@ -28,6 +28,9 @@ export class AuditOutbox {
   private delivered = 0
   private lastSuccess: string | null = null
   private lastFailure: string | null = null
+  resumo() {
+    return { pendentes: this.fileCount, gravando: this.queuedWrites, falhasSeguidas: this.consecutiveFailures }
+  }
   async health() {
     let pending = 0, bytes = 0, oldest = Date.now(), temporaryFiles = 0, corruptFiles = 0
     let readable = true

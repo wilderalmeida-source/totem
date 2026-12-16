@@ -1,7 +1,8 @@
 // Dashboard de Laudos: uma linha por exame realizado (vinda de /clinux/dashboard/laudos), agregada no navegador
 // para que um clique em médico, modalidade, convênio ou dia filtre a tela inteira.
 
-export type TipoLaudo = "laudo" | "revisao" | "retificacao";
+// reconvocacao = exame lançado no convênio de reconvocação (escolhido em "Configurar analíticos").
+export type TipoLaudo = "laudo" | "revisao" | "retificacao" | "reconvocacao";
 
 export type LinhaLaudo = {
   id: number                 // cd_exame
@@ -16,7 +17,7 @@ export type LinhaLaudo = {
   prazoRecalculado?: boolean // entrega do Clinux anterior ao atendimento (exame transferido): prazo pela modalidade
   horas: number | null       // realizado → laudo (só finalizados)
   atrasoHoras: number | null // (laudo, ou agora se pendente) − prazo; > 0 = atrasado
-  cdMedico: number | null    // médico executor responsável (na revisão/retificação, o do laudo corrigido)
+  cdMedico: number | null    // médico executor responsável (na revisão/retificação/reconvocação, o do exame original)
   cdMedicoExame: number | null
   atribuidoPor: "laudo" | "laudo_anterior" | "proprio_exame"
   cdExameOrigem: number | null
@@ -102,6 +103,8 @@ export type EstatLaudo = {
   retificacoes: number
   taxaRevisao: number       // revisões por 100 laudos
   taxaRetificacao: number
+  reconvocacoes: number
+  taxaReconvocacao: number  // reconvocações por 100 laudos
   nota: number              // desempenho: laudos no prazo e sem correção, ajustado pelo volume
 };
 
@@ -115,6 +118,8 @@ export function estatLaudos(linhas: LinhaLaudo[]): EstatLaudo {
   const atrasados = comPrazo.filter(atrasado);
   const revisoes = linhas.filter(l => l.tipo === "revisao" && l.finalizado).length;
   const retificacoes = linhas.filter(l => l.tipo === "retificacao" && l.finalizado).length;
+  // Reconvocação conta ao ser feita (finalizada ou não): o paciente já voltou à clínica.
+  const reconvocacoes = linhas.filter(l => l.tipo === "reconvocacao").length;
   const n = assinados.length;
   return {
     exames: laudos.length,
@@ -132,6 +137,8 @@ export function estatLaudos(linhas: LinhaLaudo[]): EstatLaudo {
     retificacoes,
     taxaRevisao: n ? arred3((revisoes / n) * 100) : 0,
     taxaRetificacao: n ? arred3((retificacoes / n) * 100) : 0,
+    reconvocacoes,
+    taxaReconvocacao: n ? arred3((reconvocacoes / n) * 100) : 0,
     nota: wilson(n - atrasados.length - revisoes - retificacoes, n),
   };
 }

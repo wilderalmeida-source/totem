@@ -1,6 +1,9 @@
+import { conexoesSse } from '@/lib/conexoes-sse';
 import { getInternalSocket } from '@/lib/node-socket';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const origem = new URL(request.url).searchParams.get('origem');
+  const canal = origem === 'historico' ? 'historicos' : origem === 'painel' ? 'paineis' : null;
   const socket = getInternalSocket();
 
   let cleanupFn: ((closeController?: boolean) => void) | null = null;
@@ -9,6 +12,7 @@ export async function GET() {
     start(controller) {
       const encoder = new TextEncoder();
       let isClosed = false;
+      if (canal) conexoesSse[canal]++;
 
       const onMessage = (data: string) => {
         if (isClosed) return;
@@ -28,6 +32,8 @@ export async function GET() {
       const cleanup = (closeController = true) => {
         if (isClosed) return;
         isClosed = true;
+        if (canal) conexoesSse[canal]--;
+        request.signal.removeEventListener("abort", desconectar);
         socket.off('message', onMessage);
         socket.off('close', cleanup);
         socket.off('error', cleanup);
@@ -36,7 +42,10 @@ export async function GET() {
         }
       };
 
+      const desconectar = () => cleanup();
       cleanupFn = cleanup;
+      if (request.signal.aborted) return cleanup();
+      request.signal.addEventListener("abort", desconectar, { once: true });
 
       socket.on('message', onMessage);
       socket.on('close', cleanup);

@@ -1,3 +1,4 @@
+import { sinais } from '../lib/monitoramento'
 import fp from "fastify-plugin";
 import "dotenv/config";
 import type { FastifyPluginAsync } from "fastify";
@@ -19,7 +20,7 @@ const plugin: FastifyPluginAsync<PgNotifyOpts> = async (fastify, opts) => {
   const connStr = opts.connectionString ?? process.env.DATABASE_URL;
   let client: Client | null = null;
   let stop = false;
-  let isConnected = false; // Controle para saber se o banco está ativo
+  sinais.listen = false; // Controle para saber se o banco está ativo
 
   // Função padrão para gerar o payload do broadcast
   const sendFallbackBroadcast = () => {
@@ -36,7 +37,7 @@ const plugin: FastifyPluginAsync<PgNotifyOpts> = async (fastify, opts) => {
 
   // Loop que roda a cada 30s mandando o broadcast caso o banco esteja fora
   const fallbackInterval = setInterval(() => {
-    if (!isConnected && !stop) {
+    if (!sinais.listen && !stop) {
       fastify.log.debug("Sem conexão com PG. Enviando broadcast de fallback (30s)...");
       sendFallbackBroadcast();
     }
@@ -49,7 +50,7 @@ const plugin: FastifyPluginAsync<PgNotifyOpts> = async (fastify, opts) => {
       await client.connect();
       await client.query(`LISTEN ${channel}`);
 
-      isConnected = true; // Conectado com sucesso!
+      sinais.listen = true; // Conectado com sucesso!
       fastify.log.info({ channel }, "PG LISTEN conectado");
 
       client.on("notification", (msg) => {
@@ -70,16 +71,16 @@ const plugin: FastifyPluginAsync<PgNotifyOpts> = async (fastify, opts) => {
       });
 
       client.on("error", (err) => {
-        isConnected = false; // Caiu a conexão
+        sinais.listen = false; // Caiu a conexão
         fastify.log.debug({ err }, "PG client error silencioso");
       });
 
       client.on("end", () => {
-        isConnected = false; // Desconectado
+        sinais.listen = false; // Desconectado
         if (!stop) void reconnect();
       });
     } catch (err) {
-      isConnected = false; // Falhou o connect inicial/retry
+      sinais.listen = false; // Falhou o connect inicial/retry
       const delay = Math.min(30000, 1000 * 2 ** attempt);
       await new Promise((r) => setTimeout(r, delay));
       if (!stop) return connectWithRetry(attempt + 1);
