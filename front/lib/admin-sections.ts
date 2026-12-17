@@ -1,4 +1,9 @@
 import { ListChecks,
+  ListTodo,
+  Wrench,
+  MonitorCog,
+  Siren,
+  ShieldCheck,
   Stethoscope,
   Handshake, Users,
   HandCoins,
@@ -65,21 +70,22 @@ export type AdminSection = {
 }
 
 // Categorias dos Analíticos: cada uma tem uma página com os seus dashboards (um botão para cada).
-export type CategoriaAnalitico = 'recepcao' | 'direcao' | 'financeiro' | 'faturamento' | 'experiencia' | 'comercial'
+export type CategoriaAnalitico = 'recepcao' | 'direcao' | 'financeiro' | 'faturamento' | 'experiencia' | 'comercial' | 'equipamentos'
 export const CATEGORIAS_ANALITICOS: Record<CategoriaAnalitico, { href: string; label: string; title: string; description: string; icon: LucideIcon }> = {
   recepcao: { href: '/analiticos/recepcao', label: 'Recepção', title: 'Recepção e atendimento', description: 'Tempo de espera, desempenho da recepção e erros de atendimento.', icon: ConciergeBell },
-  direcao: { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Painel executivo da diretoria e produção médica (laudos).', icon: Briefcase },
+  direcao: { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Painel executivo da diretoria, laudos, máquinas e agenda e a central de ações de todos os setores.', icon: Briefcase },
   comercial: { href: '/analiticos/comercial', label: 'Comercial', title: 'Comercial', description: 'Médicos solicitantes: quem encaminha, quanto pesa no faturamento e quem está deixando de encaminhar.', icon: Handshake },
   faturamento: { href: '/analiticos/faturamento', label: 'Faturamento', title: 'Faturamento', description: 'Produção, faturamento por convênio, produção pendente, lotes, glosas e auditoria.', icon: FileSpreadsheet },
   financeiro: { href: '/analiticos/financeiro', label: 'Financeiro', title: 'Financeiro', description: 'Visão geral, fluxo de caixa, contas a receber, contas a pagar e DRE.', icon: Wallet },
+  equipamentos: { href: '/analiticos/equipamentos', label: 'Equipamentos', title: 'Equipamentos', description: 'Cadastro dos equipamentos com teste DICOM, falhas e chamados (com leitura da OS por IA) e disponibilidade.', icon: Wrench },
   experiencia: { href: '/analiticos/experiencia', label: 'Experiência do paciente', title: 'Experiência do paciente', description: 'NPS das pesquisas da clínica e avaliações do Google: promotores, neutros e detratores.', icon: Smile },
 }
-export const ORDEM_CATEGORIAS: CategoriaAnalitico[] = ['recepcao', 'direcao', 'comercial', 'faturamento', 'financeiro', 'experiencia']
+export const ORDEM_CATEGORIAS: CategoriaAnalitico[] = ['recepcao', 'direcao', 'equipamentos', 'comercial', 'faturamento', 'financeiro', 'experiencia']
 
 // As duas áreas com página própria (botões da Central e seletor do menu lateral).
 export const ADMIN_AREAS = {
   totem: { href: '/configuracoes/totem', label: 'Totem', title: 'Configurações do Totem', description: 'Painéis, voz, guichês, recepções, acesso ao totem e acompanhamento do funcionamento.', icon: MonitorSmartphone },
-  analiticos: { href: '/analiticos', label: 'Analíticos', title: 'Analíticos', description: 'Dashboards da clínica por categoria: recepção, direção, faturamento, financeiro e experiência do paciente.', icon: ChartNoAxesCombined },
+  analiticos: { href: '/analiticos', label: 'Analíticos', title: 'Analíticos', description: 'Dashboards da clínica por categoria: recepção, direção, equipamentos, faturamento, financeiro e experiência do paciente.', icon: ChartNoAxesCombined },
 } as const
 export type AreaComPagina = keyof typeof ADMIN_AREAS
 
@@ -90,6 +96,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: ADMIN_AREAS.analiticos.href, label: 'Visão geral', title: ADMIN_AREAS.analiticos.title, description: ADMIN_AREAS.analiticos.description, icon: ADMIN_AREAS.analiticos.icon, permission: null, area: 'central' },
   { href: '/analiticos/recepcao', label: 'Recepção', title: 'Recepção e atendimento', description: 'Dashboards da recepção.', icon: ConciergeBell, permission: null, area: 'central' },
   { href: '/analiticos/direcao', label: 'Direção', title: 'Direção', description: 'Dashboards da direção.', icon: Briefcase, permission: null, area: 'central' },
+  { href: '/analiticos/equipamentos', label: 'Equipamentos', title: 'Equipamentos', description: 'Equipamentos, chamados e disponibilidade.', icon: Wrench, permission: null, area: 'central' },
   { href: '/analiticos/comercial', label: 'Comercial', title: 'Comercial', description: 'Dashboards comerciais.', icon: Handshake, permission: null, area: 'central' },
   { href: '/comercial/solicitantes', label: 'Médicos solicitantes', title: 'Médicos solicitantes', description: 'Ranking de quem encaminha, participação no faturamento, crescimento, último encaminhamento e alerta de quem parou ou está em queda.', icon: Stethoscope, permission: 'COMERCIAL', area: 'analiticos', categoria: 'comercial' },
   { href: '/comercial/metas', label: 'Metas de exames', title: 'Metas de exames', description: 'Exames por modalidade no mês em tempo real contra a meta: % atingido, ritmo esperado, quanto falta por dia útil e agendados.', icon: Target, permission: 'COMERCIAL', area: 'analiticos', categoria: 'comercial' },
@@ -125,9 +132,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/repasse', label: 'Produtividade e repasse médico', title: 'Produtividade e repasse médico', description: 'Exames de cada médico executor por modalidade e por convênio, repasse já calculado pelo Clinux e previsão do que ainda falta calcular.', icon: HandCoins, permission: 'REPASSE', area: 'analiticos', categoria: 'financeiro' },
   { href: '/plano-acao/financeiro', label: 'Plano de ação', title: 'Plano de ação', description: 'Ações do financeiro e o efeito no recebimento no prazo, prazo de recebimento, pagamentos em atraso e perdas.', icon: ListChecks, permission: 'FINANCEIRO', area: 'analiticos', categoria: 'financeiro' },
   { href: '/diretoria', label: 'Diretoria', title: 'Dashboard da Diretoria', description: 'Receita, EBITDA, lucro, caixa, contas a receber e a pagar, faturamento, glosas e rankings executivos.', icon: Briefcase, permission: 'DIRETORIA', area: 'analiticos', categoria: 'direcao' },
-  { href: '/laudos', label: 'Laudos', title: 'Laudos', description: 'Médicos que mais laudam, tempo de laudo, atrasos, revisões e retificações.', icon: FileText, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },
-  { href: '/maquinas', label: 'Máquinas e agenda', title: 'Máquinas e agenda', description: 'Atraso da agenda por modalidade e sala, pacientes atendidos fora de ordem, máquina parada e ocupação.', icon: Cpu, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },
-  { href: '/plano-acao/direcao', label: 'Plano de ação', title: 'Plano de ação', description: 'Ações da direção e o efeito nos laudos: tempo de laudo, % no prazo, revisões e reconvocações, antes × depois.', icon: ListChecks, permission: 'DASHBOARD', area: 'analiticos', categoria: 'direcao' },
+  { href: '/laudos', label: 'Laudos', title: 'Laudos', description: 'Médicos que mais laudam, tempo de laudo, atrasos, revisões e retificações.', icon: FileText, permission: 'DIRECAO', area: 'analiticos', categoria: 'direcao' },
+  { href: '/maquinas', label: 'Máquinas e agenda', title: 'Máquinas e agenda', description: 'Atraso da agenda por modalidade e sala, pacientes atendidos fora de ordem, máquina parada e ocupação.', icon: Cpu, permission: 'DIRECAO', area: 'analiticos', categoria: 'direcao' },
+  { href: '/plano-acao/direcao', label: 'Plano de ação', title: 'Plano de ação', description: 'Ações da direção e o efeito nos laudos: tempo de laudo, % no prazo, revisões e reconvocações, antes × depois.', icon: ListChecks, permission: 'DIRECAO', area: 'analiticos', categoria: 'direcao' },
+  { href: '/central-acoes', label: 'Central de ações', title: 'Central de ações', description: 'Todos os planos de ação do sistema, de todos os setores: situação, prazos vencidos, responsáveis e andamento.', icon: ListTodo, permission: 'CENTRAL_ACOES', area: 'analiticos', categoria: 'direcao' },
+  { href: '/equipamentos', label: 'Equipamentos', title: 'Equipamentos', description: 'Cadastro com pictograma e situação (OK, manutenção ou falha), dados do aparelho e teste DICOM (ping e C-ECHO).', icon: MonitorCog, permission: 'EQUIPAMENTOS', area: 'analiticos', categoria: 'equipamentos' },
+  { href: '/equipamentos/chamados', label: 'Falhas e chamados', title: 'Falhas e chamados', description: 'Registro de falhas e manutenções com OS, empresa e tempo parado; a IA lê o documento da OS e preenche os campos.', icon: Siren, permission: 'EQUIPAMENTOS', area: 'analiticos', categoria: 'equipamentos' },
+  { href: '/equipamentos/disponibilidade', label: 'Disponibilidade', title: 'Disponibilidade dos equipamentos', description: 'Disponibilidade medida pelos chamados (sem chamado = 100%), tempo parado, MTBF, MTTR e custo por equipamento.', icon: ShieldCheck, permission: 'EQUIPAMENTOS', area: 'analiticos', categoria: 'equipamentos' },
   { href: '/nps', label: 'NPS e avaliações', title: 'NPS e avaliações', description: 'NPS das pesquisas da clínica, avaliações do Google e Forms: detratores, setores, comentários, tratativas e resposta às avaliações do Google.', icon: MessageSquareHeart, permission: 'NPS', area: 'analiticos', categoria: 'experiencia' },
   { href: '/configuracao-analises', label: 'Configurar analíticos', title: 'Configurar analíticos', description: 'Modalidades, médicos e convênios que entram em cada tela de análise.', icon: SlidersHorizontal, permission: 'DASHBOARD', area: 'analiticos', categoria: 'config' },
   { href: '/temas', label: 'Temas', title: 'Temas', description: 'Escolha o visual do sistema e a aparência clara ou escura.', icon: Palette, permission: 'PAINEIS', area: 'totem' },

@@ -35,7 +35,8 @@ function LoginForm() {
       const requested = searchParams.get("next");
       const destination = result.mustChangePassword
         ? "/alterar-senha"
-        : requested?.startsWith("/") && !requested.startsWith("//")
+        // "next" apontando para a troca de senha (sessão que caiu nela) não prende quem já trocou.
+        : requested?.startsWith("/") && !requested.startsWith("//") && !requested.startsWith("/alterar-senha")
         ? requested
         : "/configuracoes";
       router.replace(destination);

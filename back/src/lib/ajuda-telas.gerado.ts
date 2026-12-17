@@ -52,6 +52,17 @@ export const TELAS: TelaGerada[] = [
     "kpis": []
   },
   {
+    "href": "/analiticos/equipamentos",
+    "menu": "Equipamentos",
+    "titulo": "Equipamentos",
+    "descricao": "Equipamentos, chamados e disponibilidade.",
+    "permissao": null,
+    "area": "central",
+    "caminho": "Central › Equipamentos",
+    "paineis": [],
+    "kpis": []
+  },
+  {
     "href": "/analiticos/comercial",
     "menu": "Comercial",
     "titulo": "Comercial",
@@ -1273,7 +1284,7 @@ export const TELAS: TelaGerada[] = [
     "menu": "Laudos",
     "titulo": "Laudos",
     "descricao": "Médicos que mais laudam, tempo de laudo, atrasos, revisões e retificações.",
-    "permissao": "DASHBOARD",
+    "permissao": "DIRECAO",
     "area": "analiticos",
     "caminho": "Analíticos › Direção › Laudos",
     "paineis": [
@@ -1341,7 +1352,7 @@ export const TELAS: TelaGerada[] = [
     "menu": "Máquinas e agenda",
     "titulo": "Máquinas e agenda",
     "descricao": "Atraso da agenda por modalidade e sala, pacientes atendidos fora de ordem, máquina parada e ocupação.",
-    "permissao": "DASHBOARD",
+    "permissao": "DIRECAO",
     "area": "analiticos",
     "caminho": "Analíticos › Direção › Máquinas e agenda",
     "paineis": [
@@ -1387,11 +1398,87 @@ export const TELAS: TelaGerada[] = [
     "menu": "Plano de ação",
     "titulo": "Plano de ação",
     "descricao": "Ações da direção e o efeito nos laudos: tempo de laudo, % no prazo, revisões e reconvocações, antes × depois.",
-    "permissao": "DASHBOARD",
+    "permissao": "DIRECAO",
     "area": "analiticos",
     "caminho": "Analíticos › Direção › Plano de ação",
     "paineis": [],
     "kpis": []
+  },
+  {
+    "href": "/central-acoes",
+    "menu": "Central de ações",
+    "titulo": "Central de ações",
+    "descricao": "Todos os planos de ação do sistema, de todos os setores: situação, prazos vencidos, responsáveis e andamento.",
+    "permissao": "CENTRAL_ACOES",
+    "area": "analiticos",
+    "caminho": "Analíticos › Direção › Central de ações",
+    "paineis": [
+      {
+        "titulo": "Ações",
+        "subtitulo": "Prazo vencido primeiro, depois as abertas pelo prazo mais próximo. Clique numa ação para ver os detalhes e o andamento."
+      }
+    ],
+    "kpis": [
+      "Ações",
+      "Em aberto",
+      "Prazo vencido",
+      "Concluídas",
+      "Sem movimentação"
+    ]
+  },
+  {
+    "href": "/equipamentos",
+    "menu": "Equipamentos",
+    "titulo": "Equipamentos",
+    "descricao": "Cadastro com pictograma e situação (OK, manutenção ou falha), dados do aparelho e teste DICOM (ping e C-ECHO).",
+    "permissao": "EQUIPAMENTOS",
+    "area": "analiticos",
+    "caminho": "Analíticos › Equipamentos › Equipamentos",
+    "paineis": [],
+    "kpis": []
+  },
+  {
+    "href": "/equipamentos/chamados",
+    "menu": "Falhas e chamados",
+    "titulo": "Falhas e chamados",
+    "descricao": "Registro de falhas e manutenções com OS, empresa e tempo parado; a IA lê o documento da OS e preenche os campos.",
+    "permissao": "EQUIPAMENTOS",
+    "area": "analiticos",
+    "caminho": "Analíticos › Equipamentos › Falhas e chamados",
+    "paineis": [],
+    "kpis": [
+      "Chamados no período",
+      "Abertos agora",
+      "Tempo parado",
+      "Custo dos chamados"
+    ]
+  },
+  {
+    "href": "/equipamentos/disponibilidade",
+    "menu": "Disponibilidade",
+    "titulo": "Disponibilidade dos equipamentos",
+    "descricao": "Disponibilidade medida pelos chamados (sem chamado = 100%), tempo parado, MTBF, MTTR e custo por equipamento.",
+    "permissao": "EQUIPAMENTOS",
+    "area": "analiticos",
+    "caminho": "Analíticos › Equipamentos › Disponibilidade",
+    "paineis": [
+      {
+        "titulo": "Evolução diária",
+        "subtitulo": "Disponibilidade média por dia (área) e quantos equipamentos tiveram parada no dia (barras)."
+      },
+      {
+        "titulo": "Por equipamento",
+        "subtitulo": "Do menos ao mais disponível. MTBF = tempo médio entre falhas; MTTR = tempo médio de reparo."
+      }
+    ],
+    "kpis": [
+      "Disponibilidade geral",
+      "Equipamentos a 100%",
+      "Tempo parado",
+      "Chamados",
+      "MTTR",
+      "Custo"
+    ]
   },
   {
     "href": "/nps",

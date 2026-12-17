@@ -81,16 +81,37 @@ export const chatCloudflare: FuncaoChat = async (mensagens, ferramentas, sinal) 
 }
 
 /** Texto simples, sem ferramentas (ex.: rascunho de resposta a uma avaliação). */
-export async function textoCloudflare(mensagens: MensagemIA[], sinal: AbortSignal, maxTokens = 400): Promise<string> {
+export async function textoCloudflare(mensagens: MensagemIA[], sinal: AbortSignal, maxTokens = 400, temperatura = 0.4): Promise<string> {
   const cfg = configIA()
   if (!cfg.ativa) throw new Error('IA na nuvem não configurada.')
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfg.conta}/ai/v1/chat/completions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: cfg.modelo, messages: paraCloudflare(mensagens), temperature: 0.4, max_tokens: maxTokens }),
+    body: JSON.stringify({ model: cfg.modelo, messages: paraCloudflare(mensagens), temperature: temperatura, max_tokens: maxTokens }),
     signal: sinal,
   })
   const corpo = await res.json().catch(() => null) as { choices?: Array<{ message?: { content?: string | null } }>; errors?: Array<{ message?: string }> } | null
   if (!res.ok || !corpo) throw new Error(`Cloudflare Workers AI: ${corpo?.errors?.[0]?.message ?? `HTTP ${res.status}`}`)
   return (corpo.choices?.[0]?.message?.content ?? '').trim()
+}
+
+/** Converte um documento (PDF, imagem, Word...) em texto/markdown pela Cloudflare (endpoint tomarkdown).
+ *  Imagens são descritas por um modelo de visão da própria Cloudflare. */
+export async function documentoParaTexto(arquivo: Buffer, nome: string, tipo: string, sinal: AbortSignal): Promise<string> {
+  const cfg = configIA()
+  if (!cfg.ativa) throw new Error('IA na nuvem não configurada.')
+  const form = new FormData()
+  form.append('files', new Blob([new Uint8Array(arquivo)], { type: tipo }), nome)
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfg.conta}/ai/tomarkdown`, {
+    method: 'POST', headers: { Authorization: `Bearer ${cfg.token}` }, body: form, signal: sinal,
+  })
+  const corpo = await res.json().catch(() => null) as { result?: unknown; errors?: Array<{ message?: string }> } | null
+  if (!res.ok || !corpo) throw new Error(`Cloudflare (conversão do documento): ${corpo?.errors?.[0]?.message ?? `HTTP ${res.status}`}`)
+  const lista = (Array.isArray(corpo.result) ? corpo.result : [corpo.result]) as Array<{ data?: unknown; error?: unknown } | null>
+  const texto = lista.map(r => (typeof r?.data === 'string' ? r.data : '')).join('\n').trim()
+  if (!texto) {
+    const e = lista.find(r => r?.error)?.error
+    throw new Error(typeof e === 'string' ? `Não foi possível ler o documento: ${e}` : 'O documento não tem texto legível.')
+  }
+  return texto
 }

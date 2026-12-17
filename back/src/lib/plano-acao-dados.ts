@@ -18,9 +18,10 @@ export type Acao = {
 export type DadosAcao = Omit<Acao, 'id' | 'categoria' | 'criadoEm' | 'criadoPor' | 'atualizadoEm' | 'atualizadoPor'>
 export type Andamento = { id: number; tipo: 'criada' | 'status' | 'anotacao' | 'alteracao'; status: StatusAcao | null; texto: string | null; por: string; em: string }
 
-let prontas = false
-export async function garantirTabelas() {
-  if (prontas) return
+// Criação das tabelas uma vez só: chamadas simultâneas (ex.: duas consultas em paralelo na primeira vez) esperam
+// a mesma promessa. Dois CREATE TABLE IF NOT EXISTS ao mesmo tempo dão erro 23505 no Postgres.
+let criando: Promise<void> | null = null
+async function criarTabelas() {
   await PrismaLog.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS plano_acao (
     id SERIAL PRIMARY KEY, categoria TEXT NOT NULL, titulo TEXT NOT NULL, descricao TEXT, responsavel TEXT,
     indicador TEXT NOT NULL, filtros JSONB NOT NULL DEFAULT '{}'::jsonb, inicio DATE NOT NULL, prazo DATE,
@@ -32,7 +33,14 @@ export async function garantirTabelas() {
     id SERIAL PRIMARY KEY, acao_id INT NOT NULL REFERENCES plano_acao(id) ON DELETE CASCADE,
     tipo TEXT NOT NULL, status TEXT, texto TEXT, por TEXT NOT NULL, em TIMESTAMPTZ NOT NULL DEFAULT now())`)
   await PrismaLog.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS plano_acao_andamento_acao ON plano_acao_andamento (acao_id)`)
-  prontas = true
+}
+export function garantirTabelas(): Promise<void> {
+  criando ??= criarTabelas().catch(async err => {
+    // Outra instância criou ao mesmo tempo: tenta de novo uma vez (agora as tabelas já existem).
+    if (String((err as { message?: string })?.message ?? err).includes('23505')) return criarTabelas()
+    throw err
+  }).catch(err => { criando = null; throw err })
+  return criando
 }
 
 type Linha = {
@@ -56,6 +64,17 @@ export async function listarAcoes(categoria: Categoria) {
   await garantirTabelas()
   const rows = await PrismaLog.$queryRawUnsafe<Linha[]>(`SELECT ${COLUNAS} FROM plano_acao WHERE categoria = $1 ORDER BY inicio DESC, id DESC`, categoria)
   return rows.map(paraAcao)
+}
+
+/** Central de ações (Direção): as ações de todas as categorias, com a data da última movimentação. */
+export async function listarTodasAcoes() {
+  await garantirTabelas()
+  const rows = await PrismaLog.$queryRawUnsafe<Array<Linha & { ultima_mov: Date | null; anotacoes: number }>>(`
+    SELECT x.*,
+      (SELECT max(n.em) FROM plano_acao_andamento n WHERE n.acao_id = x.id) AS ultima_mov,
+      (SELECT count(*)::int FROM plano_acao_andamento n WHERE n.acao_id = x.id AND n.tipo = 'anotacao') AS anotacoes
+    FROM (SELECT ${COLUNAS} FROM plano_acao) x ORDER BY x.inicio DESC, x.id DESC`)
+  return rows.map(r => ({ ...paraAcao(r), ultimaMovimentacao: (r.ultima_mov ?? r.atualizado_em).toISOString(), anotacoes: Number(r.anotacoes) }))
 }
 
 export async function obterAcao(categoria: Categoria, id: number) {

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { cacheAnalitico } from '../lib/cache-analitico'
 import { comparar, janelas, type Resultado } from '../lib/plano-acao-calculo'
 import { CATEGORIAS, catalogo, indicador, type Categoria, type FiltrosIndicador } from '../lib/plano-acao-indicadores'
-import { STATUS_ACAO, anotar, atualizarAcao, criarAcao, excluirAcao, listarAcoes, listarAndamento, obterAcao, type DadosAcao } from '../lib/plano-acao-dados'
+import { STATUS_ACAO, anotar, atualizarAcao, criarAcao, excluirAcao, listarAcoes, listarAndamento, listarTodasAcoes, obterAcao, type DadosAcao } from '../lib/plano-acao-dados'
 import { opcoes } from './comercial'
 
 // Plano de ação (Analíticos → cada categoria): ações tomadas e o efeito delas num indicador da categoria,
@@ -65,6 +65,21 @@ export async function calcularResultado(cat: Categoria, p: { indicador: string; 
 }
 
 export async function planoAcaoRoutes(fastify: FastifyInstance) {
+  // Central de ações (Direção, permissão CENTRAL_ACOES): todas as ações de todas as categorias, só leitura.
+  // Indicador vai com o nome legível; o resultado (antes × depois) fica na tela da categoria.
+  fastify.get('/clinux/central-acoes', async (_request, reply) => {
+    try {
+      const acoes = await listarTodasAcoes()
+      return reply.header('Cache-Control', 'no-store').send({ acoes: acoes.map(a => ({ ...a, indicadorNome: indicador(a.indicador)?.nome ?? a.indicador })) })
+    } catch (err) { return reply.code(500).send({ error: `Erro ao ler as ações: ${erro(err)}` }) }
+  })
+  fastify.get('/clinux/central-acoes/:id/andamento', async (request, reply) => {
+    const id = idNum.safeParse((request.params as { id?: string }).id)
+    if (!id.success) return reply.code(404).send({ error: 'Ação não encontrada.' })
+    try { return { andamento: await listarAndamento(id.data) } }
+    catch (err) { return reply.code(500).send({ error: `Erro ao ler o andamento: ${erro(err)}` }) }
+  })
+
   fastify.get('/clinux/plano-acao/:categoria/opcoes', async (request, reply) => {
     const c = categoria.safeParse((request.params as { categoria?: string }).categoria)
     if (!c.success) return reply.code(404).send({ error: 'Categoria inválida.' })

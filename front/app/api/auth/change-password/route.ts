@@ -27,6 +27,13 @@ export async function POST(request: NextRequest) {
 
   recordAudit({ category: 'ADMIN', actor: session.sub, action: 'senha_alterada', step: 'seguranca' })
 
+  // Sem a versão nova ou as permissões (back antigo): a senha já mudou; encerra a sessão e pede login de novo.
+  const valido = Array.isArray(result.permissions) && result.permissions.every((p: unknown) => typeof p === 'string') && typeof result.version === 'string'
+  if (!valido) {
+    const sair = NextResponse.json({ ok: true, relogin: true })
+    sair.cookies.delete(ADMIN_SESSION_COOKIE)
+    return sair
+  }
   const response = NextResponse.json({ ok: true })
   // Sessão externa continua externa (só Comercial) e com a duração de fora.
   const ttl = session.externo ? sessaoExternaSegundos() : ADMIN_SESSION_TTL_SECONDS

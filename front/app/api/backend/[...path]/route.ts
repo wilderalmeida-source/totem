@@ -17,7 +17,7 @@ const ALLOWED_PREFIXES = [
   "/clinux/atrasos-config",
   "/clinux/procedimentos", "/clinux/recepcoes-modalidades",
   "/clinux/salas", "/clinux/senhas", "/clinux/voice", "/clinux/admin", "/clinux/audit",
-  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse", "/clinux/plano-acao",
+  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse", "/clinux/plano-acao", "/clinux/central-acoes", "/clinux/equipamentos",
   "/clinux/ajuda",
 ] as const;
 
@@ -40,6 +40,7 @@ function requiresAdmin(pathname: string, method: string) {
   if (pathname.startsWith("/clinux/dashboard")) return true;
   if (pathname.startsWith("/clinux/nps")) return true;
   if (pathname.startsWith("/clinux/plano-acao/")) return true;
+  if (pathname.startsWith("/clinux/central-acoes") || pathname.startsWith("/clinux/equipamentos")) return true;
   if (pathname.startsWith("/clinux/diretoria") || pathname.startsWith("/clinux/financeiro") || pathname.startsWith("/clinux/dre") || pathname.startsWith("/clinux/faturamento") || pathname.startsWith("/clinux/comercial") || pathname.startsWith("/clinux/repasse")) return true;
   // Ajudante: qualquer usuario logado no painel (so textos de ajuda, sem dados do Clinux).
   if (pathname.startsWith("/clinux/ajuda")) return true;
@@ -57,13 +58,18 @@ function requiredPermission(pathname: string, method = 'GET') {
   if (pathname.startsWith('/clinux/recepcoes-modalidades')) return 'RECEPCOES'
   if (pathname.startsWith('/clinux/admin/users')) return 'USUARIOS'
   if (pathname.startsWith('/clinux/audit')) return 'LOGS'
+  // Telas da Direção (laudos e máquinas) ficam fora de quem só tem Dashboard.
+  if (/^\/clinux\/dashboard\/(laudos|maquinas)(\/|$)/.test(pathname)) return 'DIRECAO'
   if (pathname.startsWith('/clinux/dashboard')) return 'DASHBOARD'
+  if (pathname.startsWith('/clinux/central-acoes')) return 'CENTRAL_ACOES'
+  // Equipamentos: ver e testar a comunicação com EQUIPAMENTOS; cadastrar, alterar, excluir e ler arquivos com EQUIPAMENTOS_GERIR.
+  if (pathname.startsWith('/clinux/equipamentos')) return method === 'GET' || /\/testar$/.test(pathname) ? 'EQUIPAMENTOS' : 'EQUIPAMENTOS_GERIR'
   // NPS: registrar tratativa exige NPS_TRATAR; responder no Google (e o rascunho da IA) exige NPS_RESPONDER.
   if (pathname.startsWith('/clinux/nps/tratativas') && method !== 'GET') return 'NPS_TRATAR'
   if (pathname.startsWith('/clinux/nps/google') && method !== 'GET') return 'NPS_RESPONDER'
   if (pathname.startsWith('/clinux/nps')) return 'NPS'
   // Plano de ação: a permissão da categoria (2º trecho do caminho). Categoria desconhecida: nega (USUARIOS só para não abrir).
-  if (pathname.startsWith('/clinux/plano-acao/')) return ({ recepcao: 'DASHBOARD', direcao: 'DASHBOARD', faturamento: 'FATURAMENTO', financeiro: 'FINANCEIRO' } as Record<string, string>)[pathname.split('/')[3] ?? ''] ?? 'USUARIOS'
+  if (pathname.startsWith('/clinux/plano-acao/')) return ({ recepcao: 'DASHBOARD', direcao: 'DIRECAO', faturamento: 'FATURAMENTO', financeiro: 'FINANCEIRO' } as Record<string, string>)[pathname.split('/')[3] ?? ''] ?? 'USUARIOS'
   if (pathname.startsWith('/clinux/diretoria')) return 'DIRETORIA'
   if (pathname.startsWith('/clinux/financeiro')) return 'FINANCEIRO'
   if (pathname.startsWith('/clinux/faturamento')) return 'FATURAMENTO'

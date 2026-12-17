@@ -56,7 +56,7 @@ const respostaAmbigua = (intencao: string, titulo: string, ambiguos: Opcao[]): R
 const INTENCOES: Intencao[] = [
   // 7. Laudos assinados (vem antes de "exames do médico": "laudos que o médico fez").
   {
-    id: 'laudos', permissoes: ['DASHBOARD', 'REPASSE', 'DIRETORIA'],
+    id: 'laudos', permissoes: ['DIRECAO', 'REPASSE', 'DIRETORIA'],
     casa: q => /\blaud|\bassin/.test(q),
     async executar(p, ctx) {
       const per = p.periodo ?? periodos(ctx.hoje).hoje

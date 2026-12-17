@@ -33,7 +33,7 @@ const strongPassword = z.string().min(12).max(256)
   .regex(/[0-9]/, 'A senha precisa de um número.')
   .regex(/[^a-zA-Z0-9]/, 'A senha precisa de um símbolo.')
 
-const permission = z.enum(['ATENCAO', 'VOZ', 'DICIONARIO', 'GUICHES', 'RECEPCOES', 'PAINEIS', 'STATUS', 'LOGS', 'USUARIOS', 'DASHBOARD', 'DIRETORIA', 'FINANCEIRO', 'DRE', 'DRE_CONFIG', 'DRE_FECHAR', 'DRE_APROVAR', 'FATURAMENTO', 'NPS', 'NPS_CONTATOS', 'NPS_TRATAR', 'NPS_RESPONDER', 'COMERCIAL', 'COMERCIAL_GESTAO', 'REPASSE'])
+const permission = z.enum(['ATENCAO', 'VOZ', 'DICIONARIO', 'GUICHES', 'RECEPCOES', 'PAINEIS', 'STATUS', 'LOGS', 'USUARIOS', 'DASHBOARD', 'DIRECAO', 'CENTRAL_ACOES', 'EQUIPAMENTOS', 'EQUIPAMENTOS_GERIR', 'DIRETORIA', 'FINANCEIRO', 'DRE', 'DRE_CONFIG', 'DRE_FECHAR', 'DRE_APROVAR', 'FATURAMENTO', 'NPS', 'NPS_CONTATOS', 'NPS_TRATAR', 'NPS_RESPONDER', 'COMERCIAL', 'COMERCIAL_GESTAO', 'REPASSE'])
 
 const auditGroups = {
   EMISSAO: { OR: [
@@ -110,8 +110,10 @@ export async function adminRoutes(fastify: FastifyInstance) {
     if (!user || !user.active || !(await verifyPassword(body.currentPassword, user.passwordHash))) return reply.code(401).send({ error: 'Senha atual inválida.' })
     if (await verifyPassword(body.newPassword, user.passwordHash)) return reply.code(400).send({ error: 'A nova senha deve ser diferente da atual.' })
     if (body.newPassword.toLowerCase().includes(user.username.toLowerCase())) return reply.code(400).send({ error: 'A senha não pode conter o usuário.' })
-    await PrismaLog.adminUser.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(body.newPassword), mustChangePassword: false } })
-    return { ok: true }
+    // Devolve a versão nova (updatedAt) e as permissões: o front grava a sessão com elas. Sem a versão, a sessão
+    // antiga deixa de valer e o usuário voltava para o login e, de lá, para a troca de senha de novo.
+    const atualizado = await PrismaLog.adminUser.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(body.newPassword), mustChangePassword: false }, select: { permissions: true, updatedAt: true } })
+    return { ok: true, permissions: atualizado.permissions, version: atualizado.updatedAt.toISOString() }
   })
 
   fastify.post('/clinux/audit', async (request, reply) => {

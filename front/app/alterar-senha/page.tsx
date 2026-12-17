@@ -2,10 +2,8 @@
 
 import { FormEvent, useState } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 
 export default function ChangePasswordPage() {
-  const router = useRouter()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -19,9 +17,10 @@ export default function ChangePasswordPage() {
     setLoading(true)
     try {
       const response = await fetch('/api/auth/change-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ currentPassword, newPassword }) })
-      const result = await response.json() as { error?: string }
+      const result = await response.json() as { error?: string; relogin?: boolean }
       if (!response.ok) { setError(result.error ?? 'Não foi possível trocar a senha.'); return }
-      router.replace('/configuracoes'); router.refresh()
+      // Navegação completa: a página nova já sai com o cookie da sessão nova (sem o "next" voltar para cá).
+      window.location.assign(result.relogin ? '/login?next=%2Fconfiguracoes' : '/configuracoes')
     } finally { setLoading(false) }
   }
 
