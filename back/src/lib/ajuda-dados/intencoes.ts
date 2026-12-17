@@ -165,7 +165,7 @@ const INTENCOES: Intencao[] = [
         // Equipe única atendendo as duas filas: tempo médio ponderado pelas chegadas.
         const tempo = total > 0 ? ((ca * (tA ?? tG ?? 0)) + (cg * (tG ?? tA ?? 0))) / total : 0
         const sim = qtd ? simularHora(h, total, tempo, qtd) : null
-        return { hora: h, ca, cg, total, tempo, sim, minimo: total > 0 && tempo > 0 ? minimoAtendentes(total, tempo, META_ESPERA) : 0, guiches: Math.max(a?.guiches ?? 0, g?.guiches ?? 0), espera: a?.espera ?? null }
+        return { hora: h, ca, cg, total, tempo, sim, minimo: total > 0 && tempo > 0 ? minimoAtendentes(total, tempo, META_ESPERA) : 0, guiches: s.guichesPorHora[h] ? (s.guichesPorHora[h].minimo === s.guichesPorHora[h].maximo ? String(s.guichesPorHora[h].minimo) : `${s.guichesPorHora[h].minimo}-${s.guichesPorHora[h].maximo}`) : '0', espera: a?.espera ?? null }
       }).filter(l => l.total >= 0.5)
       if (!linhas.length || (tA === null && tG === null)) return { intencao: 'equipe', titulo: 'Equipe da recepção', entendi: [`Dia: ${nomeDia(d)}`], resumo: `Não há senhas suficientes nas ${plural(d)} das últimas 8 semanas para calcular.` }
       const pico = linhas.reduce((m, l) => (l.minimo > m.minimo ? l : m), linhas[0])
@@ -182,12 +182,13 @@ const INTENCOES: Intencao[] = [
         entendi: [`Dia: ${nomeDia(d)}`, ...(qtd ? [`Equipe: ${qtd} (recepção + agendamento)`] : []), `Base: ${Math.max(s.dias.atendimento ?? 0, s.dias.agendamento ?? 0)} ${plural(d)} das últimas 8 semanas`, `Meta de espera: ${META_ESPERA} min`],
         resumo,
         tabela: {
-          colunas: ['Hora', 'Chegadas/h (fichas)', 'Chegadas/h (agendamento)', ...(qtd ? [`Espera estimada com ${qtd} (min)`] : []), `Mínimo para ${META_ESPERA} min`, 'Guichês usados (média)', 'Espera real (min)'],
-          formatos: ['texto', 'decimal', 'decimal', ...(qtd ? ['texto' as Formato] : []), 'numero', 'decimal', 'decimal'],
+          colunas: ['Hora', 'Chegadas/h (fichas)', 'Chegadas/h (agendamento)', ...(qtd ? [`Espera estimada com ${qtd} (min)`] : []), `Mínimo para ${META_ESPERA} min`, 'Guichês que chamaram', 'Espera real (min)'],
+          formatos: ['texto', 'decimal', 'decimal', ...(qtd ? ['texto' as Formato] : []), 'numero', 'texto', 'decimal'],
           linhas: linhas.map(l => [h2(l.hora), l.ca, l.cg, ...(qtd ? [l.sim?.sobrecarga ? 'sobrecarga' : um(l.sim?.esperaMedia ?? 0)] : []), l.minimo, l.guiches, l.espera]),
         },
         avisos: [
           `Tempo por atendimento: fichas ${tA === null ? '—' : `${um(tA)} min`}, agendamento ${tG === null ? '—' : `${um(tG)} min`} (mediana do intervalo entre chamadas no mesmo guichê).`,
+          'Guichês que chamaram = quantos guichês diferentes chamaram senha de fichas ou agendamento naquela hora: o menor e o maior número entre os dias analisados (ex.: 4-6). Quem troca de guichê no meio da hora conta duas vezes.',
           'Modelo de filas (Erlang C): supõe chegadas espalhadas dentro da hora e que qualquer colaborador atende as duas filas. Picos concentrados no início da hora deixam a espera real maior.',
         ],
         href: '/dashboard',

@@ -230,6 +230,10 @@ export const TELAS: TelaGerada[] = [
       {
         "titulo": "Motivos de cancelamento",
         "subtitulo": "Motivo informado no Clinux ao cancelar o atendimento."
+      },
+      {
+        "titulo": "Faltas e cancelamentos para contato",
+        "subtitulo": "Quem faltou ou cancelou no período, com telefone e se já tem novo agendamento. Usa os mesmos filtros da tela."
       }
     ],
     "kpis": [

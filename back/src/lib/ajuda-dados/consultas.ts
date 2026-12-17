@@ -127,7 +127,7 @@ export async function porHora(p: Periodo, o: { modalidade?: number | null; diaSe
  * entre chamadas seguidas no mesmo guichê (só intervalos de 1 a 30 min, isto é, guichê ocupado).
  */
 export async function senhasPorHora(diaSemana: number, semanas = 8) {
-  const [horas, tempos, dias] = await Promise.all([
+  const [horas, tempos, dias, guichesHora] = await Promise.all([
     prisma.$queryRaw<Array<{ setor: string; hora: number; senhas: bigint; guiches: number; espera: number | null }>>`
       SELECT x.setor, x.hora, SUM(x.senhas) AS senhas, AVG(x.guiches) AS guiches, AVG(x.espera) AS espera FROM (
         SELECT CASE WHEN s.ds_opcao = 'D' THEN 'agendamento' ELSE 'atendimento' END AS setor, s.dt_entrada::date AS dia,
@@ -155,12 +155,25 @@ export async function senhasPorHora(diaSemana: number, semanas = 8) {
         AND COALESCE(s.ds_opcao, 'B') IN ('B', 'D')
         AND NOT EXISTS (SELECT 1 FROM feriados f WHERE f.dt_data = s.dt_entrada::date AND f.sn_feriado IS DISTINCT FROM false)
       GROUP BY 1`,
+    // Guichês em uso: guichês diferentes que CHAMARAM alguém (fichas ou agendamento, juntos) em cada hora do dia,
+    // pela hora da chamada; menor e maior quantidade entre os dias em que aquela hora teve chamadas. (Antes contava pela hora de
+    // chegada do paciente e pegava o maior entre os setores: misturava chamadas de horas seguintes.)
+    prisma.$queryRaw<Array<{ hora: number; minimo: number; maximo: number }>>`
+      SELECT hora, MIN(guiches) AS minimo, MAX(guiches) AS maximo FROM (
+        SELECT s.dt_saida::date AS dia, EXTRACT(HOUR FROM s.dt_saida)::int AS hora, COUNT(DISTINCT s.nr_guiche) AS guiches
+        FROM atendimentos_senhas s
+        WHERE s.dt_saida >= current_date - ${semanas * 7}::int AND s.dt_saida < current_date AND s.nr_guiche IS NOT NULL
+          AND EXTRACT(DOW FROM s.dt_saida) = ${diaSemana} AND COALESCE(s.ds_opcao, 'B') IN ('B', 'D')
+          AND NOT EXISTS (SELECT 1 FROM feriados f WHERE f.dt_data = s.dt_saida::date AND f.sn_feriado IS DISTINCT FROM false)
+        GROUP BY 1, 2) g
+      GROUP BY 1`,
   ])
   const diasPor = new Map(dias.map(d => [d.setor, n(d.dias)]))
   return {
     horas: horas.map(h => ({ setor: h.setor as 'atendimento' | 'agendamento', hora: Number(h.hora), chegadas: diasPor.get(h.setor) ? n(h.senhas) / diasPor.get(h.setor)! : 0, guiches: n(h.guiches), espera: h.espera === null ? null : n(h.espera) })),
     tempos: Object.fromEntries(tempos.map(t => [t.setor, { mediana: t.mediana === null ? null : n(t.mediana), amostras: n(t.amostras) }])) as Record<string, { mediana: number | null; amostras: number }>,
     dias: Object.fromEntries(diasPor) as Record<string, number>,
+    guichesPorHora: Object.fromEntries(guichesHora.map(g => [Number(g.hora), { minimo: n(g.minimo), maximo: n(g.maximo) }])) as Record<number, { minimo: number; maximo: number }>,
   }
 }
 

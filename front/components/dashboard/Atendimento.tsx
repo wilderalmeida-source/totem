@@ -3,6 +3,7 @@
 import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
 
 import { useEffect, useMemo, useState } from "react";
+import { ListaContato } from "@/components/dashboard/atendimento-contato";
 import {
   AlertTriangle, Ban, CalendarClock, CalendarDays, CalendarRange, CalendarSync, CheckCircle2, Clock, Gauge, Hourglass, PlusCircle, RefreshCw, Stethoscope,
   UserCheck, UserX, Users, X,
@@ -251,6 +252,8 @@ export default function DashboardAtendimento() {
                 <RankingBarras itens={dados.antecedencia.map(a => ({ chave: a.id, nome: a.rotulo, valor: a.agendados, detalhe: `comparecimento ${fmtP(a.comparecimento)}` }))} formatar={fmtN} limite={6} cor={COR.secundaria} />
               </Painel>
             </div>
+
+            <ListaContato inicio={inicio} fim={fim} filtros={f} faltas={t.faltas} cancelados={t.cancelados} />
 
             <Painel titulo="Reagendamentos" subtitulo="Transferências de dia ou horário feitas no Clinux, pela data em que o atendimento foi transferido." icone={CalendarSync}
               acao={<Alternador valor={visaoReag} onChange={x => setVisaoReag(x as VisaoReag)} opcoes={[["dia", "Dia"], ["semana", "Semana"], ["mes", "Mês"], ["diaSemana", "Dia da semana"]]} />}>

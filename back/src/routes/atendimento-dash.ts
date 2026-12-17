@@ -65,6 +65,75 @@ export async function linhas(inicio: string, fim: string, cfg: ConfigAnalise): P
   })
 }
 
+// Lista para contato (faltas e cancelamentos), com as mesmas regras do painel. Mostra paciente e telefone porque e
+// para a recepcao ligar; so carrega quando a pessoa abre a lista (permissao Dashboard). Limite de 1000 linhas.
+// "Novo agendamento" = outro atendimento do paciente, nao cancelado, numa data posterior ou marcado depois do
+// cancelamento/da falta (remarcou).
+export type LinhaPendencia = {
+  atendimento: number; data: string; hora: string | null; paciente: string | null; celular: string | null; telefone: string | null
+  sala: string | null; modalidade: string | null; medico: string | null; convenio: string | null; exames: string | null
+  motivo: string | null; observacao: string | null; canceladoEm: string | null; canceladoPor: string | null; agendadoPor: string | null
+  novoAgendamento: string | null
+}
+export async function pendencias(inicio: string, fim: string, tipo: 'falta' | 'cancelado', hoje: string, cfg: ConfigAnalise, f: { modalidade?: number; sala?: number; medico?: number; convenio?: number }) {
+  const chegou = chegouTexto('a')
+  const cancelado = '(COALESCE(a.ds_status = 1, false) OR a.dt_cancelado IS NOT NULL)'
+  const condicao = tipo === 'cancelado' ? cancelado : `NOT ${cancelado} AND a.dt_data < $11::date AND NOT ${chegou} AND COALESCE(ex.faturados, 0) = 0`
+  const rows = await prisma.$queryRawUnsafe<Array<Record<string, string | number | null>>>(`
+    SELECT a.cd_atendimento AS atendimento, to_char(a.dt_data, 'YYYY-MM-DD') AS data, to_char(a.dt_hora, 'HH24:MI') AS hora,
+           TRIM(COALESCE(NULLIF(TRIM(p.ds_paciente_social), ''), p.ds_paciente)) AS paciente,
+           COALESCE(NULLIF(TRIM(p.ds_celular), ''), NULLIF(TRIM(p.ds_celular_web), '')) AS celular, NULLIF(TRIM(p.ds_telefone), '') AS telefone,
+           TRIM(sl.ds_sala) AS sala, TRIM(mo.ds_modalidade) AS modalidade, TRIM(me.ds_medico) AS medico, TRIM(fo.ds_fornecedor) AS convenio, ex.exames,
+           TRIM(ca.ds_cancelamento) AS motivo, NULLIF(TRIM(a.ds_cancelamento), '') AS observacao,
+           to_char(a.dt_cancelado, 'YYYY-MM-DD"T"HH24:MI') AS cancelado_em, TRIM(fc.ds_funcionario) AS cancelado_por, TRIM(fm.ds_funcionario) AS agendado_por,
+           nv.data AS novo_agendamento
+    FROM atendimentos a
+    JOIN salas sl ON sl.cd_sala = a.cd_sala
+    LEFT JOIN modalidades mo ON mo.cd_modalidade = sl.cd_modalidade
+    LEFT JOIN pacientes p ON p.cd_paciente = a.cd_paciente
+    LEFT JOIN medicos me ON me.cd_medico = a.cd_medico
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) FILTER (WHERE e.cd_lancamento IS NOT NULL) AS faturados,
+             string_agg(DISTINCT TRIM(pr.ds_procedimento), ', ') AS exames,
+             (array_agg(pl.cd_fornecedor ORDER BY e.cd_exame))[1] AS convenio
+      FROM exames e
+      LEFT JOIN planos pl ON pl.cd_plano = e.cd_plano
+      LEFT JOIN procedimentos pr ON pr.cd_procedimento = e.cd_procedimento
+      WHERE e.cd_atendimento = a.cd_atendimento AND COALESCE(e.cd_procedimento, 0) <> ALL($6::int[])
+    ) ex ON true
+    LEFT JOIN fornecedores fo ON fo.cd_fornecedor = ex.convenio
+    LEFT JOIN atendimentos_cancelamentos ca ON ca.cd_cancelamento = a.cd_cancelamento
+    LEFT JOIN funcionarios fc ON fc.cd_funcionario = a.cd_funcionario_cancelado
+    LEFT JOIN funcionarios fm ON fm.cd_funcionario = a.cd_funcionario_marcacao
+    LEFT JOIN LATERAL (
+      SELECT to_char(MIN(a2.dt_data), 'YYYY-MM-DD') AS data
+      FROM atendimentos a2
+      WHERE a2.cd_paciente = a.cd_paciente AND a2.cd_atendimento <> a.cd_atendimento AND a2.cd_bloqueio IS NULL
+        AND NOT (COALESCE(a2.ds_status = 1, false) OR a2.dt_cancelado IS NOT NULL)
+        AND (a2.dt_data > a.dt_data OR a2.dt_agendamento >= COALESCE(a.dt_cancelado, a.dt_data::timestamp + interval '1 day'))
+    ) nv ON true
+    WHERE a.dt_data >= $1::date AND a.dt_data <= $2::date
+      AND a.cd_paciente IS NOT NULL AND a.cd_bloqueio IS NULL
+      AND COALESCE(sl.cd_modalidade, 0) <> ALL($3::int[])
+      AND COALESCE(a.cd_medico, 0) <> ALL($4::int[])
+      AND COALESCE(ex.convenio, 0) <> ALL($5::int[])
+      AND ($7::int IS NULL OR sl.cd_modalidade = $7) AND ($8::int IS NULL OR a.cd_sala = $8)
+      AND ($9::int IS NULL OR a.cd_medico = $9) AND ($10::int IS NULL OR ex.convenio = $10)
+      AND ${condicao}
+    ORDER BY a.dt_data DESC, a.dt_hora NULLS LAST, a.cd_atendimento
+    LIMIT 1001`,
+  inicio, fim, cfg.modalidadesExcluidas, cfg.medicosExcluidos, cfg.conveniosExcluidos, cfg.procedimentosExcluidos,
+  f.modalidade ?? null, f.sala ?? null, f.medico ?? null, f.convenio ?? null, hoje)
+  const txt = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v))
+  const linhasP: LinhaPendencia[] = rows.slice(0, 1000).map(r => ({
+    atendimento: Number(r.atendimento), data: String(r.data), hora: txt(r.hora), paciente: txt(r.paciente), celular: txt(r.celular), telefone: txt(r.telefone),
+    sala: txt(r.sala), modalidade: txt(r.modalidade), medico: txt(r.medico), convenio: txt(r.convenio), exames: txt(r.exames),
+    motivo: txt(r.motivo), observacao: txt(r.observacao), canceladoEm: txt(r.cancelado_em), canceladoPor: txt(r.cancelado_por), agendadoPor: txt(r.agendado_por),
+    novoAgendamento: txt(r.novo_agendamento),
+  }))
+  return { linhas: linhasP, limitado: rows.length > 1000 }
+}
+
 // Reagendamentos = transferencias do Clinux (regra em lib/atendimento.ts). Cada transferencia esta no log do Clinux
 // (campo "D. Transferencia" ou dt_transferido; compara so as letras). Sem log para o atendimento, usa a ultima
 // transferencia gravada nele (dt_transferido). O atendimento transferido fica com a data nova, que nao e anterior
@@ -187,6 +256,19 @@ async function comCache<T>(chave: string, atualizar: boolean, calc: () => Promis
 const erro = (err: unknown) => (err instanceof Error ? err.message.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(-2).join(' ') : String(err))
 
 export async function atendimentoDashRoutes(fastify: FastifyInstance) {
+  fastify.get('/clinux/dashboard/atendimento/pendencias', async (request, reply) => {
+    const p = filtros.and(z.object({ tipo: z.enum(['falta', 'cancelado']) })).safeParse(request.query)
+    if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Filtros inválidos.' })
+    const { inicio, fim, tipo, modalidade, sala, medico, convenio } = p.data
+    try {
+      const cfg = await lerConfigAnalise('maquinas')
+      return { tipo, hoje: hojeBr(), ...(await pendencias(inicio, fim, tipo, hojeBr(), cfg, { modalidade, sala, medico, convenio })) }
+    } catch (err) {
+      request.log.error({ err }, 'faltas e cancelamentos do atendimento')
+      return reply.code(500).send({ error: `Erro ao listar: ${erro(err)}` })
+    }
+  })
+
   fastify.get('/clinux/dashboard/atendimento', async (request, reply) => {
     const p = filtros.safeParse(request.query)
     if (!p.success) return reply.code(400).send({ error: p.error.issues[0]?.message ?? 'Filtros inválidos.' })
