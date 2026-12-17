@@ -112,8 +112,10 @@ export function CaixaTooltip({ titulo, linhas, rodape }: { titulo: string; linha
 
 // ---------- KPI ----------
 
-export function Kpi({ titulo, valor, detalhe, icone: Icone, variacao, menorMelhor = true, sufixoVariacao = "%", destaque, rodape }: {
+export function Kpi({ titulo, valor, detalhe, icone: Icone, variacao, menorMelhor = true, sufixoVariacao = "%", destaque, rodape, selo }: {
   titulo: string; valor: string; detalhe?: string; icone: LucideIcon; variacao: number | null; menorMelhor?: boolean; sufixoVariacao?: string; destaque?: string; rodape?: ReactNode;
+  /** Texto no lugar de "sem comparação" (cards cujo valor já é uma comparação). */
+  selo?: string;
 }) {
   const melhorou = variacao === null || variacao === 0 ? null : menorMelhor ? variacao < 0 : variacao > 0;
   const Seta = variacao !== null && variacao > 0 ? TrendingUp : TrendingDown;
@@ -130,7 +132,7 @@ export function Kpi({ titulo, valor, detalhe, icone: Icone, variacao, menorMelho
           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold ${melhorou === null ? "bg-slate-100 text-slate-600" : melhorou ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
             <Seta size={13} />{variacao > 0 ? "+" : ""}{variacao.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}{sufixoVariacao}
           </span>
-        ) : <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-500">sem comparação</span>}
+        ) : <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-500">{selo ?? "sem comparação"}</span>}
         {detalhe && <span className="text-slate-500">{detalhe}</span>}
       </div>
       {rodape && <div className="mt-3">{rodape}</div>}

@@ -27,8 +27,19 @@ export default function ProducaoExames() {
     if (!dados) return null;
     const pontos = serie(dados.dias, dados.periodo.inicio, dados.periodo.fim, escala);
     const mensal = [...dados.mensal].sort((a, b) => a.mes.localeCompare(b.mes)).map(m => ({ ...m, chave: m.mes, rotulo: rotuloMes(m.mes), ticket: ticket(m) }));
-    const ult = mensal.at(-1), pen = mensal.at(-2), anoAnt = mensal.at(-13);
-    return { pontos, mensal, pq: picosEQuedas(escala === "dia" ? pontos : mensal), crescMensal: ult && pen ? variacao(ult.producao, pen.producao) : null, crescAnual: ult && anoAnt ? variacao(ult.producao, anoAnt.producao) : null };
+    // Crescimento: último mês COMPLETO dentro do período (o mês do fim do período só conta se o período vai até o
+    // último dia dele); compara com o mês anterior e com o mesmo mês do ano anterior, procurados pela chave.
+    const fim = dados.periodo.fim;
+    const fimDoMes = new Date(Date.UTC(Number(fim.slice(0, 4)), Number(fim.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    const completos = fim === fimDoMes ? mensal : mensal.filter(m => m.mes !== fim.slice(0, 7));
+    const mesAntes = (mes: string, n: number) => { const d = new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1 - n, 1)); return d.toISOString().slice(0, 7); };
+    const ult = completos.at(-1);
+    const pen = ult ? mensal.find(m => m.mes === mesAntes(ult.mes, 1)) : undefined;
+    const anoAnt = ult ? mensal.find(m => m.mes === mesAntes(ult.mes, 12)) : undefined;
+    return {
+      pontos, mensal, pq: picosEQuedas(escala === "dia" ? pontos : mensal), ult, pen, anoAnt,
+      crescMensal: ult && pen ? variacao(ult.producao, pen.producao) : null, crescAnual: ult && anoAnt ? variacao(ult.producao, anoAnt.producao) : null,
+    };
   }, [dados, escala]);
 
   const itens = (l: Grupo[], nomes: Record<number, string>, vazio: string, total: number): ItemRanking[] =>
@@ -62,8 +73,12 @@ export default function ProducaoExames() {
               <Kpi titulo="Exames particulares" valor={fmtN(dados.totais.examesParticular)} icone={Users} variacao={variacao(dados.totais.examesParticular, dados.anterior.examesParticular)} menorMelhor={false} detalhe={`${fmtP(pct(dados.totais.examesParticular, dados.totais.exames))} dos exames`} destaque={COR.ok} />
               <Kpi titulo="Valor produzido" valor={R(dados.totais.producao)} icone={BadgeDollarSign} variacao={variacao(dados.totais.producao, dados.anterior.producao)} menorMelhor={false} detalhe={`valor médio ${formatarReais(ticket(dados.totais))}`} destaque={COR.ok} />
               <Kpi titulo="Faturada × não faturada" valor={`${fmtP(pct(dados.totais.faturado, dados.totais.faturavel))}`} icone={Receipt} variacao={null} detalhe={`${R(dados.totais.faturado)} faturado · ${R(dados.totais.pendente)} ainda não faturado`} destaque={COR.primaria} />
-              <Kpi titulo="Crescimento mensal" valor={fmtP(v.crescMensal)} icone={TrendingUp} variacao={null} detalhe="último mês contra o anterior" destaque={COR.secundaria} />
-              <Kpi titulo="Crescimento anual" valor={fmtP(v.crescAnual)} icone={TrendingUp} variacao={null} detalhe="último mês contra o mesmo mês do ano anterior" destaque={COR.secundaria} />
+              <Kpi titulo="Crescimento mensal" valor={fmtP(v.crescMensal)} icone={v.crescMensal !== null && v.crescMensal < 0 ? TrendingDown : TrendingUp} variacao={null}
+                selo={v.ult && v.pen ? `${rotuloMes(v.ult.mes)} × ${rotuloMes(v.pen.mes)}` : "sem mês completo"}
+                detalhe={v.ult && v.pen ? `produção ${R(v.ult.producao)} contra ${R(v.pen.producao)} (último mês completo)` : "o período precisa ter um mês completo"} destaque={v.crescMensal !== null && v.crescMensal < 0 ? COR.critico : COR.ok} />
+              <Kpi titulo="Crescimento anual" valor={fmtP(v.crescAnual)} icone={v.crescAnual !== null && v.crescAnual < 0 ? TrendingDown : TrendingUp} variacao={null}
+                selo={v.ult && v.anoAnt ? `${rotuloMes(v.ult.mes)} × ${rotuloMes(v.anoAnt.mes)}` : "sem mês completo"}
+                detalhe={v.ult && v.anoAnt ? `produção ${R(v.ult.producao)} contra ${R(v.anoAnt.producao)} (mesmo mês do ano anterior)` : "o período precisa ter um mês completo"} destaque={v.crescAnual !== null && v.crescAnual < 0 ? COR.critico : COR.ok} />
               <Kpi titulo="Tempo até o faturamento" valor={diasMedios(dados.totais) === null ? "—" : `${diasMedios(dados.totais)!.toLocaleString("pt-BR")} dias`} icone={Clock3} variacao={null} detalhe="realização → emissão da fatura" destaque={COR.atencao} />
               <Kpi titulo="Variação da produção" valor={fmtP(variacao(dados.totais.producao, dados.anterior.producao))} icone={CalendarRange} variacao={null} detalhe={`${R(dados.anterior.producao)} no ${textoComparacao}`} destaque={COR.texto} />
             </div>
