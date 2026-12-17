@@ -22,6 +22,8 @@ export const filtros = z.object({
   convenio: z.coerce.number().int().positive().optional(),
   modalidade: z.coerce.number().int().positive().optional(),
   procedimento: z.coerce.number().int().positive().optional(),
+  // Comparação dos totais: período anterior de mesmo tamanho ou as mesmas datas do ano anterior.
+  comparar: z.enum(['anterior', 'ano']).default('anterior'),
   atualizar: z.string().optional(),
 }).superRefine((f, ctx) => {
   if (f.inicio > f.fim) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A data inicial deve ser anterior à final.' })
@@ -73,7 +75,15 @@ const metr = (r: Metricas | undefined) => ({
   examesGlosados: num(r?.exames_glosados), guiasFaturadas: num(r?.guias_faturadas), faturas: num(r?.faturas), diasAteFaturar: num(r?.dias_ate_faturar),
 })
 
-function periodoAnterior(inicio: string, fim: string) {
+/** Mesmas datas um ano antes (29/02 vira 28/02). */
+export function menosUmAno(iso: string) {
+  const ano = Number(iso.slice(0, 4)) - 1, mes = iso.slice(5, 7)
+  const ultimo = new Date(Date.UTC(ano, Number(mes), 0)).getUTCDate()
+  return `${ano}-${mes}-${String(Math.min(Number(iso.slice(8, 10)), ultimo)).padStart(2, '0')}`
+}
+
+function periodoAnterior(inicio: string, fim: string, comparar: 'anterior' | 'ano' = 'anterior') {
+  if (comparar === 'ano') return { inicio: menosUmAno(inicio), fim: menosUmAno(fim) }
   const dias = Math.round((Date.parse(fim) - Date.parse(inicio)) / 86_400_000) + 1
   const d = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
   return { inicio: d(inicio, -dias), fim: d(inicio, -1) }
@@ -81,7 +91,7 @@ function periodoAnterior(inicio: string, fim: string) {
 
 async function resumo(f: Filtros) {
   const w = onde(f)
-  const ant = periodoAnterior(f.inicio, f.fim)
+  const ant = periodoAnterior(f.inicio, f.fim, f.comparar)
   const fim24 = f.fim, ini24 = `${Number(f.fim.slice(0, 4)) - 2}-${f.fim.slice(5, 7)}-01`
   const [totais, anterior, dias, convenios, modalidades, procedimentos, semana, mensal, faturas] = await Promise.all([
     prisma.$queryRaw<Metricas[]>`SELECT ${metricas} FROM ${exames} WHERE ${w}`,
@@ -126,7 +136,7 @@ async function resumo(f: Filtros) {
   const grupo = (l: Array<Metricas & { id: number | null }>) => l.map(r => ({ id: r.id === null ? null : Number(r.id), ...metr(r) }))
 
   return {
-    periodo: { inicio: f.inicio, fim: f.fim, base: f.base }, anterior: { ...ant, ...metr(anterior[0]) },
+    periodo: { inicio: f.inicio, fim: f.fim, base: f.base }, anterior: { ...ant, comparar: f.comparar, ...metr(anterior[0]) },
     totais: metr(totais[0]),
     dias: dias.map(d => ({ dia: d.dia, ...metr(d) })),
     convenios: grupo(convenios), modalidades: grupo(modalidades), procedimentos: grupo(procedimentos),

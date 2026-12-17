@@ -13,11 +13,13 @@ import { diasMedios, pct, picosEQuedas, serie, ticket, variacao, type Escala, ty
 
 const R = (n: number) => formatarReais(n, true);
 const fmtN = (n: number) => Math.round(n).toLocaleString("pt-BR");
+const dataBr = (d: string) => d.split("-").reverse().join("/");
 const fmtP = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
 
 export default function ProducaoExames() {
   const [f, setF] = useFiltrosFaturamento();
-  const { dados, carregando, erro, atualizar } = useResumo<RespostaResumo>("/api/backend/clinux/faturamento/resumo", { ...f, base: "realizacao" });
+  const [comparar, setComparar] = useState<"anterior" | "ano">("anterior");
+  const { dados, carregando, erro, atualizar } = useResumo<RespostaResumo>("/api/backend/clinux/faturamento/resumo", { ...f, base: "realizacao" }, { comparar });
   const [escala, setEscala] = useState<Escala>("dia");
   const [metrica, setMetrica] = useState<"exames" | "producao">("exames");
 
@@ -32,6 +34,7 @@ export default function ProducaoExames() {
   const itens = (l: Grupo[], nomes: Record<number, string>, vazio: string, total: number): ItemRanking[] =>
     l.map(g => ({ chave: String(g.id), nome: g.id === null ? vazio : nomes[g.id] ?? `Código ${g.id}`, valor: metrica === "exames" ? g.exames : g.producao, detalhe: `${fmtP(pct(metrica === "exames" ? g.exames : g.producao, total))} · ticket ${formatarReais(ticket(g))}` }))
       .sort((a, b) => b.valor - a.valor);
+  const textoComparacao = dados?.anterior.comparar === "ano" ? "mesmo período do ano passado" : "período anterior";
   const total = dados ? (metrica === "exames" ? dados.totais.exames : dados.totais.producao) : 0;
 
   return (
@@ -45,15 +48,24 @@ export default function ProducaoExames() {
 
         {dados && v && (
           <div className="space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-sm font-semibold text-slate-600">Comparar com</span>
+                <Alternador valor={comparar} onChange={x => setComparar(x as "anterior" | "ano")} opcoes={[["anterior", "Período anterior"], ["ano", "Mesmo período do ano passado"]]} />
+              </div>
+              <p className="text-sm text-slate-500">
+                {dataBr(dados.anterior.inicio)} a {dataBr(dados.anterior.fim)}: <b className="text-slate-800">{fmtN(dados.anterior.exames)} exames</b> · {R(dados.anterior.producao)}
+              </p>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi titulo="Exames realizados" valor={fmtN(dados.totais.exames)} icone={Stethoscope} variacao={variacao(dados.totais.exames, dados.anterior.exames)} menorMelhor={false} detalhe="vs período anterior" destaque={COR.primaria} />
+              <Kpi titulo="Exames realizados" valor={fmtN(dados.totais.exames)} icone={Stethoscope} variacao={variacao(dados.totais.exames, dados.anterior.exames)} menorMelhor={false} detalhe={`vs ${textoComparacao} (${fmtN(dados.anterior.exames)})`} destaque={COR.primaria} />
               <Kpi titulo="Exames particulares" valor={fmtN(dados.totais.examesParticular)} icone={Users} variacao={variacao(dados.totais.examesParticular, dados.anterior.examesParticular)} menorMelhor={false} detalhe={`${fmtP(pct(dados.totais.examesParticular, dados.totais.exames))} dos exames`} destaque={COR.ok} />
               <Kpi titulo="Valor produzido" valor={R(dados.totais.producao)} icone={BadgeDollarSign} variacao={variacao(dados.totais.producao, dados.anterior.producao)} menorMelhor={false} detalhe={`valor médio ${formatarReais(ticket(dados.totais))}`} destaque={COR.ok} />
               <Kpi titulo="Faturada × não faturada" valor={`${fmtP(pct(dados.totais.faturado, dados.totais.faturavel))}`} icone={Receipt} variacao={null} detalhe={`${R(dados.totais.faturado)} faturado · ${R(dados.totais.pendente)} ainda não faturado`} destaque={COR.primaria} />
               <Kpi titulo="Crescimento mensal" valor={fmtP(v.crescMensal)} icone={TrendingUp} variacao={null} detalhe="último mês contra o anterior" destaque={COR.secundaria} />
               <Kpi titulo="Crescimento anual" valor={fmtP(v.crescAnual)} icone={TrendingUp} variacao={null} detalhe="último mês contra o mesmo mês do ano anterior" destaque={COR.secundaria} />
               <Kpi titulo="Tempo até o faturamento" valor={diasMedios(dados.totais) === null ? "—" : `${diasMedios(dados.totais)!.toLocaleString("pt-BR")} dias`} icone={Clock3} variacao={null} detalhe="realização → emissão da fatura" destaque={COR.atencao} />
-              <Kpi titulo="Variação da produção" valor={fmtP(variacao(dados.totais.producao, dados.anterior.producao))} icone={CalendarRange} variacao={null} detalhe={`${R(dados.anterior.producao)} no período anterior`} destaque={COR.texto} />
+              <Kpi titulo="Variação da produção" valor={fmtP(variacao(dados.totais.producao, dados.anterior.producao))} icone={CalendarRange} variacao={null} detalhe={`${R(dados.anterior.producao)} no ${textoComparacao}`} destaque={COR.texto} />
             </div>
 
             <Painel titulo="Produção por período" subtitulo="Quantidade de exames (barras) e valor produzido (linha)." icone={CalendarDays}

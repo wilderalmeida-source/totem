@@ -8,7 +8,7 @@ export type Metricas = {
 export type Grupo = Metricas & { id: number | null };
 export type RespostaResumo = {
   periodo: { inicio: string; fim: string; base: "realizacao" | "envio" }
-  anterior: Metricas & { inicio: string; fim: string }
+  anterior: Metricas & { inicio: string; fim: string; comparar?: "anterior" | "ano" }
   totais: Metricas
   dias: Array<Metricas & { dia: string }>
   convenios: Grupo[]; modalidades: Grupo[]; procedimentos: Grupo[]
