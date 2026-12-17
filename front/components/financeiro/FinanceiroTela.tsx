@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle, ArrowDownCircle, ArrowUpCircle, Banknote, CalendarClock, CalendarRange, CheckCircle2, Clock3, Coins, Download, FileWarning,
-  Gauge, Hourglass, ShieldAlert, Waves, Landmark, LineChart, PiggyBank, Receipt, RefreshCw, Scale, TrendingDown, TrendingUp, Wallet, Wallet2,
+  Gauge, Hourglass, Layers, ShieldAlert, Waves, Landmark, LineChart, PiggyBank, Receipt, RefreshCw, Scale, TrendingDown, TrendingUp, Wallet, Wallet2,
 } from "lucide-react";
 import { COR, Kpi, Painel } from "@/components/dashboard/wait-charts";
 import { Alternador } from "@/components/dashboard/laudos-charts";
@@ -186,7 +186,11 @@ function VisaoGeral({ dados, v }: { dados: RespostaFinanceiro; v: Calculos }) {
       </Painel>
 
       <Secao titulo="Resultado do período (competência)">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {dados.producao && (
+            <Kpi titulo="Produção realizada" valor={R(dados.producao.valor)} icone={Layers} variacao={null}
+              detalhe={`${fmtN(dados.producao.exames)} exames, pela data do atendimento · antecedência média do agendamento: ${dados.producao.antecedenciaMedia === null ? "—" : `${dados.producao.antecedenciaMedia.toLocaleString("pt-BR")} dias`}`} destaque={COR.ok} />
+          )}
           <Kpi titulo="Receita líquida" valor={R(dre.receitaLiquida)} icone={Coins} variacao={null} detalhe={`bruta ${R(dre.receitaBruta)}`} destaque={COR.primaria} />
           <Kpi titulo="Total de custos" valor={R(dre.custos)} icone={Receipt} variacao={null} detalhe={`${fmtP(pct(dre.custos, dre.receitaLiquida))} da receita`} destaque={COR.atencao} />
           <Kpi titulo="Total de despesas" valor={R(dre.despesasOperacionais)} icone={Receipt} variacao={null} detalhe={`${fmtP(pct(dre.despesasOperacionais, dre.receitaLiquida))} da receita`} destaque={COR.atencao} />

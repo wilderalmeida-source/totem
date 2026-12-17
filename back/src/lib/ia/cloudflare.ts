@@ -39,13 +39,28 @@ export function chamadaNoTexto(texto: string | null, nomes: string[]): ChamadaFe
   } catch { return [] }
 }
 
+/** A Workers AI valida o corpo com um schema estrito: todo "content" precisa ser texto (null é rejeitado com
+ *  "Type mismatch of '/messages/N/content'"), inclusive na mensagem do assistente que só pediu ferramentas. */
+export function paraCloudflare(mensagens: MensagemIA[]) {
+  return mensagens.map(m => {
+    if (m.role === 'assistant') {
+      return {
+        role: 'assistant', content: m.content ?? '',
+        ...(m.tool_calls?.length ? { tool_calls: m.tool_calls.map(c => ({ id: c.id, type: 'function', function: { name: c.function.name, arguments: c.function.arguments || '{}' } })) } : {}),
+      }
+    }
+    if (m.role === 'tool') return { role: 'tool', tool_call_id: m.tool_call_id, content: String(m.content ?? '') }
+    return { role: m.role, content: String(m.content ?? '') }
+  })
+}
+
 export const chatCloudflare: FuncaoChat = async (mensagens, ferramentas, sinal) => {
   const cfg = configIA()
   if (!cfg.ativa) throw new Error('IA na nuvem não configurada.')
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfg.conta}/ai/v1/chat/completions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: cfg.modelo, messages: mensagens, tools: ferramentas, tool_choice: 'auto', temperature: 0.1, max_tokens: 700 }),
+    body: JSON.stringify({ model: cfg.modelo, messages: paraCloudflare(mensagens), ...(ferramentas.length ? { tools: ferramentas, tool_choice: 'auto' } : {}), temperature: 0.1, max_tokens: 700 }),
     signal: sinal,
   })
   const corpo = await res.json().catch(() => null) as {
@@ -63,4 +78,19 @@ export const chatCloudflare: FuncaoChat = async (mensagens, ferramentas, sinal) 
   if (chamadas.length) return { texto: m?.content ?? null, chamadas }
   const doTexto = chamadaNoTexto(m?.content ?? null, nomes)
   return doTexto.length ? { texto: null, chamadas: doTexto } : { texto: m?.content ?? null, chamadas: [] }
+}
+
+/** Texto simples, sem ferramentas (ex.: rascunho de resposta a uma avaliação). */
+export async function textoCloudflare(mensagens: MensagemIA[], sinal: AbortSignal, maxTokens = 400): Promise<string> {
+  const cfg = configIA()
+  if (!cfg.ativa) throw new Error('IA na nuvem não configurada.')
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfg.conta}/ai/v1/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: cfg.modelo, messages: paraCloudflare(mensagens), temperature: 0.4, max_tokens: maxTokens }),
+    signal: sinal,
+  })
+  const corpo = await res.json().catch(() => null) as { choices?: Array<{ message?: { content?: string | null } }>; errors?: Array<{ message?: string }> } | null
+  if (!res.ok || !corpo) throw new Error(`Cloudflare Workers AI: ${corpo?.errors?.[0]?.message ?? `HTTP ${res.status}`}`)
+  return (corpo.choices?.[0]?.message?.content ?? '').trim()
 }

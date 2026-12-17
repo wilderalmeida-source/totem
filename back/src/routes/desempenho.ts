@@ -121,7 +121,7 @@ export const fichasCte = Prisma.sql`
       ORDER BY a.cd_atendimento, sn.dt_saida DESC
     )`
 
-async function fichasAtendimento(inicio: string, fim: string, totem: number[]) {
+export async function fichasAtendimento(inicio: string, fim: string, totem: number[]) {
   return prisma.$queryRaw<Linha[]>`
     WITH ${senhasCte(inicio, fim, 'B')}, ${fichasCte}
     SELECT

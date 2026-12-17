@@ -121,3 +121,35 @@ test('orquestrador: falha da IA vira aviso, sem quebrar', async () => {
   assert.equal(r.texto, '');
   assert.match(r.aviso, /HTTP 500/);
 });
+
+test('orquestrador: área sem permissão responde "sem acesso" sem chamar a IA; instruções listam as áreas bloqueadas', async () => {
+  let chamadas = 0;
+  const chat = async () => { chamadas++; return { texto: 'ok', chamadas: [] }; };
+  const r = await responderComIA({ pergunta: 'quanto faturamos este mês e qual a glosa?', hoje: '2026-12-14', permissoes: ['DASHBOARD'] }, { chat, listas });
+  assert.equal(chamadas, 0);
+  assert.equal(r.semAcesso, 'Faturamento');
+  assert.match(r.texto, /não tem acesso a Faturamento/);
+
+  const enviadas = [];
+  const r2 = await responderComIA({ pergunta: 'quantos exames fizemos hoje?', hoje: '2026-12-14', permissoes: ['DASHBOARD'] }, { chat: async m => { enviadas.push(m[0].content); return { texto: 'ok', chamadas: [] }; }, listas });
+  assert.equal(r2.texto, 'ok');
+  assert.match(enviadas[0], /NÃO tem acesso a: Faturamento, Financeiro/);
+
+  // Quem tem acesso pergunta normalmente.
+  const r3 = await responderComIA({ pergunta: 'quanto faturamos este mês?', hoje: '2026-12-14', permissoes: ['FATURAMENTO'] }, { chat: async () => ({ texto: 'ok', chamadas: [] }), listas });
+  assert.equal(r3.texto, 'ok');
+});
+
+test('mensagens para a Cloudflare: content nunca é null (assistente que só chamou ferramenta)', () => {
+  const { paraCloudflare } = require('../src/lib/ia/cloudflare.js');
+  const m = paraCloudflare([
+    { role: 'system', content: 'regras' },
+    { role: 'user', content: 'quantos exames hoje?' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'movimento_periodo', arguments: '' } }] },
+    { role: 'tool', tool_call_id: 'c1', content: '{"total":10}' },
+  ]);
+  assert.ok(m.every(x => typeof x.content === 'string'));
+  assert.equal(m[2].content, '');
+  assert.equal(m[2].tool_calls[0].function.arguments, '{}');
+  assert.equal(m[3].tool_call_id, 'c1');
+});

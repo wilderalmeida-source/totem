@@ -196,6 +196,23 @@ app.get('/api/integracao/respostas', async (req, res) => {
   }
 });
 
+// Tratativa feita no Totem: marca/desmarca o detrator como resolvido (mesmo token da integração).
+app.patch('/api/integracao/respostas/:id/resolvido', async (req, res) => {
+  if (NPS_API_TOKEN.length < 32) return res.status(503).json({ error: 'Integração desligada: defina NPS_API_TOKEN (32+ caracteres).' });
+  const auth = req.header('authorization') || '';
+  if (!tokenConfere(auth.startsWith('Bearer ') ? auth.slice(7) : '')) return res.status(401).json({ error: 'Token inválido.' });
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0 || typeof (req.body || {}).resolved !== 'boolean') return res.status(400).json({ error: 'Pedido inválido.' });
+  try {
+    const result = await pool.query('UPDATE responses SET resolved = $1 WHERE id = $2 RETURNING id', [req.body.resolved, id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Resposta não encontrada.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Erro na integração (resolvido):', err);
+    res.status(500).json({ error: 'Erro interno ao atualizar status.' });
+  }
+});
+
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 atualizarBanco().then(() => {

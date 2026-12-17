@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { prisma } from '../../config/prismaAnalitico'
 import { Prisma } from '../../prisma/app/generated/prisma/client'
 import { competencia, parcelas, semAjuste } from '../lib/financeiro-sql'
+import { lerConfigAnalise } from '../lib/config-analises'
+import { producaoRealizada } from './atendimento-dash'
 
 // Dashboard Financeiro (visão geral + contas a receber), a partir do financeiro do Clinux.
 //   Títulos (lancamentos.ds_tipo): U = recebimento do paciente no atendimento (particular/coparticipação),
@@ -39,6 +41,8 @@ const faixa = Prisma.sql`CASE
   ELSE 'a91' END`
 
 async function calcular(inicio: string, fim: string) {
+  // Produção realizada (mesma regra da tela de atendimento); se falhar, o resto do financeiro continua.
+  const producao = lerConfigAnalise('maquinas').then(cfg => producaoRealizada(inicio, fim, cfg)).catch(() => null)
   const [contas, bancos, fluxo, fin, abertos, recebidos, atrasos, receita90, conciliacao, pagarAbertos, pagos, recorrentes, diasVenc] = await Promise.all([
     prisma.$queryRaw<Array<{ cd_conta: number; conta: string | null; grupo: string | null; despesa: boolean | null; linha: string | null; variavel: boolean | null }>>`
       SELECT c.cd_conta, TRIM(c.ds_conta) AS conta, TRIM(g.ds_grupo) AS grupo, g.sn_despesa AS despesa,
@@ -276,6 +280,7 @@ async function calcular(inicio: string, fim: string) {
       fornecedores: Object.fromEntries(nomes.map(n => [Number(n.id), n.nome ?? `Código ${n.id}`])),
       centros: Object.fromEntries(centros.map(n => [Number(n.id), n.nome ?? `Centro ${n.id}`])),
     },
+    producao: await producao,
     atualizadoEm: new Date().toISOString(),
   }
 }

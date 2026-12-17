@@ -44,7 +44,8 @@ export function converterAvaliacao(r: ReviewApi): AvaliacaoGoogle | null {
   const estrelas = ESTRELAS[r.starRating ?? '']
   if (!estrelas || !r.createTime) return null
   return {
-    id: r.reviewId ?? r.name ?? `${r.createTime}-${r.reviewer?.displayName ?? ''}`,
+    // reviewId é o que a API usa para responder; sem ele, o último trecho do name (accounts/…/reviews/<id>).
+    id: r.reviewId ?? r.name?.split('/').pop() ?? `${r.createTime}-${r.reviewer?.displayName ?? ''}`,
     autor: r.reviewer?.isAnonymous ? 'Anônimo' : (r.reviewer?.displayName?.trim() || 'Anônimo'),
     estrelas, comentario: textoOriginal(r.comment),
     criadaEm: r.createTime, atualizadaEm: r.updateTime ?? r.createTime,
@@ -145,6 +146,48 @@ export async function lerResumoPlaces(env: NodeJS.ProcessEnv = process.env, f: t
     modo: 'places', media: typeof j.rating === 'number' ? j.rating : null, total: typeof j.userRatingCount === 'number' ? j.userRatingCount : null,
     avaliacoes, link: typeof j.googleMapsUri === 'string' && j.googleMapsUri.startsWith('https://') ? j.googleMapsUri : null,
   }
+}
+
+// ---------------- Responder avaliações (só no modo completo, OAuth com escopo business.manage) ----------------
+
+/** Id da avaliação aceito na URL da API (o reviewId do Google: letras, números, _ e -). */
+export const idAvaliacaoValido = (id: string) => /^[A-Za-z0-9_-]{5,300}$/.test(id)
+export const LIMITE_RESPOSTA = 4096
+
+async function pedirResposta(reviewId: string, metodo: 'PUT' | 'DELETE', texto: string | null, env: NodeJS.ProcessEnv, f: typeof fetch) {
+  if (!googleConfigurado(env)) throw new Error('Responder pelo sistema precisa do acesso completo do Google Business Profile (OAuth).')
+  if (!idAvaliacaoValido(reviewId)) throw new Error('Avaliação inválida.')
+  const bearer = await accessToken(env, f)
+  const url = `https://mybusiness.googleapis.com/v4/accounts/${env.GOOGLE_ACCOUNT_ID}/locations/${env.GOOGLE_LOCATION_ID}/reviews/${reviewId}/reply`
+  let res: Response
+  try {
+    res = await f(url, {
+      method: metodo, headers: { Authorization: `Bearer ${bearer}`, ...(texto !== null ? { 'Content-Type': 'application/json' } : {}) },
+      ...(texto !== null ? { body: JSON.stringify({ comment: texto }) } : {}), signal: AbortSignal.timeout(20_000),
+    })
+  } catch { throw new Error('Google: sem conexão para publicar a resposta.') }
+  const j = await res.json().catch(() => ({})) as { comment?: string; updateTime?: string; error?: { message?: string } }
+  if (!res.ok) {
+    if (res.status === 401) token = null
+    const motivo = res.status === 403 ? 'acesso negado — a conta autorizada precisa ser proprietária ou administradora do perfil'
+      : res.status === 404 ? 'avaliação não encontrada (pode ter sido apagada pelo autor)'
+      : res.status === 429 ? 'limite de consultas da API atingido — tente mais tarde'
+      : (j.error?.message ?? `erro ${res.status}`)
+    throw new Error(`Google: ${motivo}.`)
+  }
+  return j
+}
+
+/** Publica (ou substitui) a resposta da clínica. Fica pública na hora no Google Maps e na Pesquisa. */
+export async function responderAvaliacao(reviewId: string, texto: string, env: NodeJS.ProcessEnv = process.env, f: typeof fetch = fetch) {
+  const t = texto.trim()
+  if (!t || t.length > LIMITE_RESPOSTA) throw new Error(`A resposta deve ter de 1 a ${LIMITE_RESPOSTA} caracteres.`)
+  const j = await pedirResposta(reviewId, 'PUT', t, env, f)
+  return { resposta: j.comment?.trim() || t, respondidaEm: j.updateTime ?? new Date().toISOString() }
+}
+
+export async function apagarResposta(reviewId: string, env: NodeJS.ProcessEnv = process.env, f: typeof fetch = fetch) {
+  await pedirResposta(reviewId, 'DELETE', null, env, f)
 }
 
 /** Para os testes: esquece o token em memória. */

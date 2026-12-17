@@ -42,7 +42,7 @@ const LIMITE_HORAS = 60 * 24
 // Mais de 24 h antes da saída é dado inconsistente (fica sem tempo).
 const TOLERANCIA_ANTES_SAIDA = 24
 
-function tempoLaudo(horas: number | null) {
+export function tempoLaudo(horas: number | null) {
   if (horas === null || !Number.isFinite(horas)) return null
   if (horas < 0) return horas >= -TOLERANCIA_ANTES_SAIDA ? 0 : null
   return horas <= LIMITE_HORAS ? arred(horas) : null
@@ -56,7 +56,7 @@ type Linha = {
   tipo: Tipo; cd_medico_origem: number | null; cd_exame_origem: number | null
 }
 
-async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
+export async function linhas(inicio: string, fim: string, cfg: ConfigAnalise) {
   const correcoes = [...cfg.procedimentosRevisao, ...cfg.procedimentosRetificacao]
   return prisma.$queryRaw<Linha[]>`
     WITH cand AS (

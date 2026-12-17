@@ -4,7 +4,7 @@ import { useAtualizacaoManual } from "@/hooks/useAtualizacaoManual";
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, Ban, CalendarClock, CalendarDays, CalendarRange, CheckCircle2, Clock, Gauge, Hourglass, Layers, PlusCircle, RefreshCw, Stethoscope,
+  AlertTriangle, Ban, CalendarClock, CalendarDays, CalendarRange, CalendarSync, CheckCircle2, Clock, Gauge, Hourglass, PlusCircle, RefreshCw, Stethoscope,
   UserCheck, UserX, Users, X,
 } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -28,10 +28,18 @@ type Resposta = {
   antecedencia: Array<{ id: string; rotulo: string; agendados: number; comparecimento: number | null }>
   motivos: Array<{ motivo: number | null; cancelados: number }>
   futuro: Array<{ dia: string; vagas: number | null; agendados: number; encaixes: number; ocupacao: number | null; livres: number | null }>
-  nomes: Record<"salas" | "medicos" | "modalidades" | "convenios" | "funcionarios" | "motivos", Record<string, string>>
+  reagendamentos: Reagendamentos | null; erroReagendamentos: string | null
+  nomes: Record<"salas" | "medicos" | "modalidades" | "convenios" | "funcionarios" | "motivos" | "motivosTransferencia", Record<string, string>>
   atualizadoEm: string
 };
 type Filtro = "modalidade" | "sala" | "medico" | "convenio";
+type ContaReag = { chave: string | number | null; reagendamentos: number };
+type Reagendamentos = {
+  total: number; atendimentos: number; repetidos: number; mediaDia: number | null
+  porDia: ContaReag[]; porSemana: ContaReag[]; porMes: ContaReag[]; porDiaSemana: ContaReag[]; porMotivo: ContaReag[]; porFuncionario: ContaReag[]; porModalidade: ContaReag[]
+};
+type VisaoReag = "dia" | "semana" | "mes" | "diaSemana";
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 const fmtN = (n: number) => Math.round(n).toLocaleString("pt-BR");
 const fmtP = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
@@ -57,6 +65,7 @@ export default function DashboardAtendimento() {
   const [erro, setErro] = useState("");
   const [forcar, atualizar] = useAtualizacaoManual();
   const [visao, setVisao] = useState<"modalidade" | "sala" | "medico" | "convenio" | "funcionario">("modalidade");
+  const [visaoReag, setVisaoReag] = useState<VisaoReag>("dia");
 
   useEffect(() => {
     let vivo = true;
@@ -77,6 +86,17 @@ export default function DashboardAtendimento() {
   const serieDia = useMemo(() => (dados?.porDia ?? []).map(d => ({ ...d, rotulo: ddmm(String(d.chave)) })), [dados]);
   const serieHora = useMemo(() => (dados?.porHora ?? []).map(d => ({ ...d, rotulo: `${String(d.chave).padStart(2, "0")}h` })), [dados]);
   const serieSemana = useMemo(() => (dados?.porSemana ?? []).map(d => ({ ...d, rotulo: SEMANA[Number(d.chave)] })), [dados]);
+  const serieReag = useMemo(() => {
+    const r = dados?.reagendamentos;
+    if (!r) return [];
+    const { lista, rotulo, titulo } = {
+      dia: { lista: r.porDia, rotulo: (k: string) => ddmm(k), titulo: (k: string) => k.split("-").reverse().join("/") },
+      semana: { lista: r.porSemana, rotulo: (k: string) => ddmm(k), titulo: (k: string) => `Semana de ${k.split("-").reverse().join("/")}` },
+      mes: { lista: r.porMes, rotulo: (k: string) => `${MESES[Number(k.slice(5, 7)) - 1]}/${k.slice(2, 4)}`, titulo: (k: string) => `${MESES[Number(k.slice(5, 7)) - 1]}/${k.slice(0, 4)}` },
+      diaSemana: { lista: r.porDiaSemana, rotulo: (k: string) => SEMANA[Number(k)], titulo: (k: string) => SEMANA[Number(k)] },
+    }[visaoReag];
+    return lista.map(g => ({ ...g, rotulo: rotulo(String(g.chave)), titulo: titulo(String(g.chave)) }));
+  }, [dados, visaoReag]);
   const tabela = useMemo(() => {
     if (!dados) return [];
     const cfg = {
@@ -149,7 +169,8 @@ export default function DashboardAtendimento() {
               <Kpi titulo="Compareceram" valor={fmtN(t.compareceram)} icone={CheckCircle2} variacao={null} detalhe={`${fmtN(t.pacientes)} pacientes · ${fmtN(t.examesRealizados)} exames`} destaque={COR.ok} />
               <Kpi titulo="Faltas" valor={fmtN(t.faltas)} icone={UserX} variacao={null} detalhe={`${fmtP(t.faltasPct)} dos agendados de dias encerrados`} destaque={COR.critico} />
               <Kpi titulo="Cancelados" valor={fmtN(t.cancelados)} icone={Ban} variacao={null} detalhe={t.aguardando ? `${fmtN(t.aguardando)} aguardando chegar hoje` : "desmarcados no Clinux"} destaque={COR.atencao} />
-              <Kpi titulo="Produção realizada" valor={formatarReais(t.valor, true)} icone={Layers} variacao={null} detalhe={`antecedência média do agendamento: ${t.antecedenciaMedia === null ? "—" : `${t.antecedenciaMedia.toLocaleString("pt-BR")} dias`}`} destaque={COR.ok} />
+              <Kpi titulo="Reagendamentos" valor={dados.reagendamentos ? fmtN(dados.reagendamentos.total) : "—"} icone={CalendarSync} variacao={null}
+                detalhe={dados.reagendamentos ? `${fmtN(dados.reagendamentos.atendimentos)} atendimentos transferidos · média ${dados.reagendamentos.mediaDia === null ? "—" : dados.reagendamentos.mediaDia.toLocaleString("pt-BR")}/dia` : "não foi possível calcular"} destaque={COR.secundaria} />
             </div>
 
             <Painel titulo="Agenda por dia" subtitulo="Barras: o que aconteceu com cada agendamento. Linha: vagas da grade de horários." icone={CalendarDays}>
@@ -231,13 +252,41 @@ export default function DashboardAtendimento() {
               </Painel>
             </div>
 
+            <Painel titulo="Reagendamentos" subtitulo="Transferências de dia ou horário feitas no Clinux, pela data em que o atendimento foi transferido." icone={CalendarSync}
+              acao={<Alternador valor={visaoReag} onChange={x => setVisaoReag(x as VisaoReag)} opcoes={[["dia", "Dia"], ["semana", "Semana"], ["mes", "Mês"], ["diaSemana", "Dia da semana"]]} />}>
+              {dados.erroReagendamentos ? <p className="flex items-center gap-2 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900"><AlertTriangle size={16} />{dados.erroReagendamentos}</p>
+                : serieReag.length ? (
+                  <div className="h-[280px]"><ResponsiveContainer>
+                    <ComposedChart data={serieReag} margin={{ top: 10, right: 0, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={COR.grade} vertical={false} />
+                      <XAxis dataKey="rotulo" tick={eixo} tickLine={false} axisLine={false} />
+                      <YAxis tick={eixo} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+                      <Tooltip cursor={{ fill: "rgba(148,163,184,0.12)" }} content={({ active, payload }) => active && payload?.length ? (() => { const d = payload[0].payload as ContaReag & { titulo: string }; return <CaixaTooltip titulo={d.titulo} linhas={[{ cor: COR.secundaria, rotulo: "Reagendamentos", valor: fmtN(d.reagendamentos) }]} />; })() : null} />
+                      <Bar dataKey="reagendamentos" name="Reagendamentos" fill={COR.secundaria} radius={[4, 4, 0, 0]} maxBarSize={visaoReag === "dia" ? 28 : 48} />
+                    </ComposedChart>
+                  </ResponsiveContainer></div>
+                ) : <Vazio altura={280} />}
+              {dados.reagendamentos && dados.reagendamentos.repetidos > 0 && <p className="mt-2 text-xs text-slate-500">{fmtN(dados.reagendamentos.repetidos)} atendimentos foram transferidos mais de uma vez no período (cada transferência conta).</p>}
+            </Painel>
+
+            {dados.reagendamentos && (
+              <div className="grid gap-6 xl:grid-cols-2">
+                <Painel titulo="Motivos de reagendamento" subtitulo="Motivo da transferência informado no Clinux (o da última transferência do atendimento)." icone={CalendarSync}>
+                  <RankingBarras itens={dados.reagendamentos.porMotivo.map(m => ({ chave: String(m.chave), nome: nome("motivosTransferencia", m.chave, "Sem motivo informado"), valor: m.reagendamentos }))} formatar={fmtN} limite={10} cor={COR.secundaria} vazio="Nenhum reagendamento no período." />
+                </Painel>
+                <Painel titulo="Quem reagendou" subtitulo="Funcionário que fez a transferência no Clinux." icone={Users}>
+                  <RankingBarras itens={dados.reagendamentos.porFuncionario.map(m => ({ chave: String(m.chave), nome: nome("funcionarios", m.chave, "Não informado"), valor: m.reagendamentos }))} formatar={fmtN} limite={10} cor={COR.secundaria} vazio="Nenhum reagendamento no período." />
+                </Painel>
+              </div>
+            )}
+
             <Painel titulo="Motivos de cancelamento" subtitulo="Motivo informado no Clinux ao cancelar o atendimento." icone={Ban}>
               <RankingBarras itens={dados.motivos.map(m => ({ chave: String(m.motivo), nome: nome("motivos", m.motivo, "Sem motivo informado"), valor: m.cancelados }))} formatar={fmtN} limite={10} cor={COR.atencao} vazio="Nenhum cancelamento no período." />
             </Painel>
 
             <p className="flex items-start gap-2 text-xs text-slate-400"><Stethoscope size={14} className="mt-0.5 shrink-0" />
               Compareceu = paciente fez ficha, entrada ou saída, ou algum exame já está numa fatura (mesma regra de “realizado” do faturamento). Falta = agendado para um dia que já passou sem comparecer.
-              Cancelado = cancelado no Clinux. Encaixe = atendimento sem horário da grade no Clinux (sem cd_horario): entra nos agendados, mas não na ocupação nem nas vagas livres. Vagas = grade de horários do Clinux. Médicos, modalidades e convênios tirados em “Configurar analíticos &gt; Máquinas e agenda” ficam fora.
+              Cancelado = cancelado no Clinux. Reagendamento = transferência de dia ou horário no Clinux, contada na data em que foi feita (cada transferência do log conta uma vez). Encaixe = atendimento sem horário da grade no Clinux (sem cd_horario): entra nos agendados, mas não na ocupação nem nas vagas livres. Vagas = grade de horários do Clinux. Médicos, modalidades e convênios tirados em “Configurar analíticos &gt; Máquinas e agenda” ficam fora.
             </p>
           </div>
         )}

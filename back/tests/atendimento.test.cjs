@@ -74,3 +74,30 @@ test('agenda futura: encaixe entra nos agendados mas nao consome vaga livre', ()
   assert.equal(d.livres, 2);
   assert.equal(d.ocupacao, 33.3);
 });
+
+test('reagendamentos: por dia, semana (segunda), mês, dia da semana, motivo, funcionário e filtros', () => {
+  const { painelReagendamentos, inicioSemana } = require('../src/lib/atendimento.js');
+  const r = (o) => ({ atendimento: 1, dia: '2026-12-01', sala: 1, modalidade: 5, medico: 7, convenio: 3, motivo: 2, funcionario: 50, ...o });
+  const linhas = [
+    r({}), r({ dia: '2026-12-03' }), // mesmo atendimento transferido 2 vezes
+    r({ atendimento: 2, dia: '2026-12-03', motivo: null, funcionario: 51 }),
+    r({ atendimento: 3, dia: '2026-11-30', modalidade: 6 }),
+  ];
+  assert.equal(inicioSemana('2026-12-03'), '2026-11-30');
+  assert.equal(inicioSemana('2026-11-30'), '2026-11-30');
+  assert.equal(inicioSemana('2026-12-06'), '2026-11-30'); // domingo fica na semana que começou na segunda
+  const p = painelReagendamentos(linhas, {});
+  assert.equal(p.total, 4);
+  assert.equal(p.atendimentos, 3);
+  assert.equal(p.repetidos, 1);
+  assert.equal(p.mediaDia, 1.3);
+  assert.deepEqual(p.porDia.map(g => [g.chave, g.reagendamentos]), [['2026-11-30', 1], ['2026-12-01', 1], ['2026-12-03', 2]]);
+  assert.deepEqual(p.porSemana.map(g => [g.chave, g.reagendamentos]), [['2026-11-30', 4]]);
+  assert.deepEqual(p.porMes.map(g => [g.chave, g.reagendamentos]), [['2026-11', 1], ['2026-12', 3]]);
+  assert.deepEqual(p.porDiaSemana.map(g => [g.chave, g.reagendamentos]), [[1, 1], [2, 1], [4, 2]]);
+  assert.deepEqual(p.porMotivo[0], { chave: 2, reagendamentos: 3 });
+  assert.deepEqual(p.porFuncionario[0], { chave: 50, reagendamentos: 3 });
+  const f = painelReagendamentos(linhas, { modalidade: 6 });
+  assert.equal(f.total, 1);
+  assert.equal(f.porDia[0].chave, '2026-11-30');
+});

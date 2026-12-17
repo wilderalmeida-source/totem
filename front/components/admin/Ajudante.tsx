@@ -16,8 +16,8 @@ type Dados = {
   tabela?: { colunas: string[]; formatos: Formato[]; linhas: Array<Array<string | number | null>> }
   avisos?: string[]; href?: string
 };
-type RespostaPergunta = { modo: "significado" | "palavras"; encontrou: boolean; resultados: Resultado[]; dados?: Dados | null; semPermissao?: boolean; erroDados?: string | null };
-type RespostaIA = { texto: string; dados: Dados[]; ferramentas: string[]; foraDoEscopo?: boolean; aviso?: string };
+type RespostaPergunta = { modo: "significado" | "palavras"; encontrou: boolean; resultados: Resultado[]; dados?: Dados | null; semPermissao?: boolean; areaSemAcesso?: string; erroDados?: string | null };
+type RespostaIA = { texto: string; dados: Dados[]; ferramentas: string[]; foraDoEscopo?: boolean; semAcesso?: string; aviso?: string };
 type EstadoIA = { carregando: boolean; resposta: RespostaIA | null; erro: string };
 type AjudaTela = {
   tela: { href: string; titulo: string; descricao: string; caminho: string; indicadores: string[] }
@@ -128,13 +128,13 @@ export default function Ajudante({ pathname, permissions, acimaDoPdf }: { pathna
               {resposta && !buscando && (
                 <>
                   {ia && <CartaoIA ia={ia} pode={pode} pathname={pathname} onAbrir={() => setAberto(false)} />}
-                  {iaNuvem && !ia && <button type="button" onClick={() => void perguntarIA(pergunta.trim(), seq.current)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-100"><Bot size={15} />Perguntar à IA</button>}
+                  {iaNuvem && !ia && !resposta.areaSemAcesso && <button type="button" onClick={() => void perguntarIA(pergunta.trim(), seq.current)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-100"><Bot size={15} />Perguntar à IA</button>}
                   {ia?.resposta && (resposta.dados || resposta.resultados.length > 0) && <p className="pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">Também encontrei</p>}
                   {resposta.dados && <CartaoDados d={resposta.dados} pode={pode} atual={resposta.dados.href === pathname} onAbrir={() => setAberto(false)} />}
-                  {resposta.semPermissao && <p className="flex items-start gap-2 rounded-xl bg-slate-100 p-3 text-sm text-slate-600"><Lock size={15} className="mt-0.5 shrink-0" />Essa pergunta envolve números que o seu usuário não tem permissão de ver. Peça a liberação a quem administra os usuários.</p>}
+                  {resposta.semPermissao && <p className="flex items-start gap-2 rounded-xl bg-slate-100 p-3 text-sm text-slate-600"><Lock size={15} className="mt-0.5 shrink-0" />{resposta.areaSemAcesso ? `Seu usuário não tem acesso a ${resposta.areaSemAcesso}, então o Ajudante não responde sobre isso.` : "Essa pergunta envolve números que o seu usuário não tem permissão de ver."} Peça a liberação a quem administra os usuários.</p>}
                   {resposta.erroDados && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{resposta.erroDados}</p>}
                   {resposta.dados && resposta.resultados.length > 0 && <p className="pt-1 text-xs font-bold uppercase tracking-wider text-slate-400">Veja também</p>}
-                  {!resposta.dados && !resposta.encontrou && !ia && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{resposta.resultados.length ? "Não achei uma resposta certeira. Talvez seja um destes:" : "Não encontrei nada sobre isso. Tente com outras palavras (ex.: o nome da tela ou do indicador)."}</p>}
+                  {!resposta.dados && !resposta.encontrou && !ia && !resposta.semPermissao && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{resposta.resultados.length ? "Não achei uma resposta certeira. Talvez seja um destes:" : "Não encontrei nada sobre isso. Tente com outras palavras (ex.: o nome da tela ou do indicador)."}</p>}
                   {(resposta.dados ? resposta.resultados.slice(0, 2) : resposta.resultados).map((r, i) => <Cartao key={r.id} r={r} destaque={!resposta.dados && i === 0 && resposta.encontrou} pode={pode(r.permissao)} atual={r.href === pathname} onAbrir={() => setAberto(false)} />)}
                 </>
               )}
@@ -167,7 +167,7 @@ function CartaoIA({ ia, pode, pathname, onAbrir }: { ia: EstadoIA; pode: (p: str
         <span className="flex w-fit items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800"><Bot size={11} />Resposta da IA</span>
         {r.texto && <p className="mt-2 whitespace-pre-line text-sm text-slate-800">{r.texto}</p>}
         {r.aviso && <p className="mt-2 text-sm text-amber-800">{r.aviso}</p>}
-        {!r.foraDoEscopo && <p className="mt-2 flex items-start gap-1 text-[11px] text-slate-500"><ShieldCheck size={12} className="mt-0.5 shrink-0" />{r.dados.length ? "Os números vêm das tabelas abaixo, calculadas no nosso servidor. " : "Sem números calculados nesta resposta: confira na tela antes de decidir. "}Nomes de pessoas não são enviados à IA.</p>}
+        {!r.foraDoEscopo && !r.semAcesso && <p className="mt-2 flex items-start gap-1 text-[11px] text-slate-500"><ShieldCheck size={12} className="mt-0.5 shrink-0" />{r.dados.length ? "Os números vêm das tabelas abaixo, calculadas no nosso servidor. " : "Sem números calculados nesta resposta: confira na tela antes de decidir. "}Nomes de pessoas não são enviados à IA.</p>}
       </article>
       {r.dados.map((d, i) => <CartaoDados key={`${d.intencao}-${i}`} d={d} pode={pode} atual={d.href === pathname} onAbrir={onAbrir} />)}
     </>

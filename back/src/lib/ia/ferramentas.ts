@@ -123,10 +123,10 @@ const FERRAMENTAS: Ferramenta[] = [
     nome: 'buscar_ajuda', permissoes: null,
     parametros: { type: 'object', properties: { pergunta: { type: 'string', description: 'O que procurar na ajuda do sistema (tela, gráfico, conceito ou passo a passo).' } }, required: ['pergunta'] },
     descricao: 'Procura na ajuda do sistema: onde fica uma tela, o que um gráfico ou indicador mostra, conceitos (glosa, ocupação, comparecimento, repasse...) e passo a passo.',
-    async executar(args) {
+    async executar(args, ctx) {
       const q = z.object({ pergunta: z.string().trim().min(2).max(200) }).safeParse(args)
       if (!q.success) return { paraIA: { erro: 'Informe o que procurar.' } }
-      const r = await perguntar(q.data.pergunta)
+      const r = await perguntar(q.data.pergunta, undefined, ctx.permissoes)
       return { paraIA: { resultados: r.resultados.slice(0, 4).map(d => ({ tipo: d.tipo, titulo: d.titulo, onde: d.caminho, texto: d.texto.slice(0, 500), passos: d.passos })) } }
     },
   },

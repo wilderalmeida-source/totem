@@ -17,7 +17,7 @@ const ALLOWED_PREFIXES = [
   "/clinux/atrasos-config",
   "/clinux/procedimentos", "/clinux/recepcoes-modalidades",
   "/clinux/salas", "/clinux/senhas", "/clinux/voice", "/clinux/admin", "/clinux/audit",
-  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse",
+  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse", "/clinux/plano-acao",
   "/clinux/ajuda",
 ] as const;
 
@@ -39,6 +39,7 @@ function requiresAdmin(pathname: string, method: string) {
   if (pathname.startsWith("/clinux/admin")) return true;
   if (pathname.startsWith("/clinux/dashboard")) return true;
   if (pathname.startsWith("/clinux/nps")) return true;
+  if (pathname.startsWith("/clinux/plano-acao/")) return true;
   if (pathname.startsWith("/clinux/diretoria") || pathname.startsWith("/clinux/financeiro") || pathname.startsWith("/clinux/dre") || pathname.startsWith("/clinux/faturamento") || pathname.startsWith("/clinux/comercial") || pathname.startsWith("/clinux/repasse")) return true;
   // Ajudante: qualquer usuario logado no painel (so textos de ajuda, sem dados do Clinux).
   if (pathname.startsWith("/clinux/ajuda")) return true;
@@ -57,7 +58,12 @@ function requiredPermission(pathname: string, method = 'GET') {
   if (pathname.startsWith('/clinux/admin/users')) return 'USUARIOS'
   if (pathname.startsWith('/clinux/audit')) return 'LOGS'
   if (pathname.startsWith('/clinux/dashboard')) return 'DASHBOARD'
+  // NPS: registrar tratativa exige NPS_TRATAR; responder no Google (e o rascunho da IA) exige NPS_RESPONDER.
+  if (pathname.startsWith('/clinux/nps/tratativas') && method !== 'GET') return 'NPS_TRATAR'
+  if (pathname.startsWith('/clinux/nps/google') && method !== 'GET') return 'NPS_RESPONDER'
   if (pathname.startsWith('/clinux/nps')) return 'NPS'
+  // Plano de ação: a permissão da categoria (2º trecho do caminho). Categoria desconhecida: nega (USUARIOS só para não abrir).
+  if (pathname.startsWith('/clinux/plano-acao/')) return ({ recepcao: 'DASHBOARD', direcao: 'DASHBOARD', comercial: 'COMERCIAL', faturamento: 'FATURAMENTO', financeiro: 'FINANCEIRO' } as Record<string, string>)[pathname.split('/')[3] ?? ''] ?? 'USUARIOS'
   if (pathname.startsWith('/clinux/diretoria')) return 'DIRETORIA'
   if (pathname.startsWith('/clinux/financeiro')) return 'FINANCEIRO'
   if (pathname.startsWith('/clinux/faturamento')) return 'FATURAMENTO'
@@ -152,6 +158,8 @@ async function proxy(request: NextRequest, context: RouteContext) {
   if (adminSession) headers.set('x-admin-actor', adminSession.sub);
   // NPS: nome e telefone dos detratores só para quem tem NPS_CONTATOS (o back só os envia com este cabeçalho).
   if (pathname.startsWith('/clinux/nps') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('NPS_CONTATOS'))) headers.set('x-nps-contatos', '1');
+  if (pathname.startsWith('/clinux/nps') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('NPS_TRATAR'))) headers.set('x-nps-tratar', '1');
+  if (pathname.startsWith('/clinux/nps') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('NPS_RESPONDER'))) headers.set('x-nps-responder', '1');
   // Comercial: gestão altera metas e as visitas de toda a equipe; os demais só as próprias visitas.
   if (pathname.startsWith('/clinux/comercial') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('COMERCIAL_GESTAO'))) headers.set('x-comercial-gestao', '1');
   // Ajudante: as respostas com numeros dependem das permissoes de quem pergunta (o back confere cada pergunta).

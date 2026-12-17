@@ -139,6 +139,17 @@ export const TELAS: TelaGerada[] = [
     "kpis": []
   },
   {
+    "href": "/plano-acao/comercial",
+    "menu": "Plano de ação",
+    "titulo": "Plano de ação",
+    "descricao": "Ações do comercial e o efeito em exames, pacientes, produção e ticket médio, antes × depois.",
+    "permissao": "COMERCIAL",
+    "area": "analiticos",
+    "caminho": "Analíticos › Comercial › Plano de ação",
+    "paineis": [],
+    "kpis": []
+  },
+  {
     "href": "/analiticos/faturamento",
     "menu": "Faturamento",
     "titulo": "Faturamento",
@@ -205,6 +216,18 @@ export const TELAS: TelaGerada[] = [
         "subtitulo": "Quantos dias antes o exame foi marcado e o comparecimento em cada faixa."
       },
       {
+        "titulo": "Reagendamentos",
+        "subtitulo": "Transferências de dia ou horário feitas no Clinux, pela data em que o atendimento foi transferido."
+      },
+      {
+        "titulo": "Motivos de reagendamento",
+        "subtitulo": "Motivo da transferência informado no Clinux (o da última transferência do atendimento)."
+      },
+      {
+        "titulo": "Quem reagendou",
+        "subtitulo": "Funcionário que fez a transferência no Clinux."
+      },
+      {
         "titulo": "Motivos de cancelamento",
         "subtitulo": "Motivo informado no Clinux ao cancelar o atendimento."
       }
@@ -217,7 +240,7 @@ export const TELAS: TelaGerada[] = [
       "Compareceram",
       "Faltas",
       "Cancelados",
-      "Produção realizada"
+      "Reagendamentos"
     ]
   },
   {
@@ -431,6 +454,17 @@ export const TELAS: TelaGerada[] = [
       "Faixa de idade que mais vem",
       "Idade típica"
     ]
+  },
+  {
+    "href": "/plano-acao/recepcao",
+    "menu": "Plano de ação",
+    "titulo": "Plano de ação",
+    "descricao": "Ações da recepção e o efeito de cada uma no indicador escolhido: espera, tempo de ficha e faltas, antes × depois.",
+    "permissao": "DASHBOARD",
+    "area": "analiticos",
+    "caminho": "Analíticos › Recepção › Plano de ação",
+    "paineis": [],
+    "kpis": []
   },
   {
     "href": "/faturamento",
@@ -869,6 +903,17 @@ export const TELAS: TelaGerada[] = [
     ]
   },
   {
+    "href": "/plano-acao/faturamento",
+    "menu": "Plano de ação",
+    "titulo": "Plano de ação",
+    "descricao": "Ações do faturamento e o efeito no prazo até a fatura, glosa e valor faturado, antes × depois.",
+    "permissao": "FATURAMENTO",
+    "area": "analiticos",
+    "caminho": "Analíticos › Faturamento › Plano de ação",
+    "paineis": [],
+    "kpis": []
+  },
+  {
     "href": "/financeiro",
     "menu": "Visão geral financeira",
     "titulo": "Visão geral financeira",
@@ -884,6 +929,10 @@ export const TELAS: TelaGerada[] = [
       {
         "titulo": "Saldo por conta e por banco",
         "subtitulo": "Saldo inicial e final do período, entradas, saídas e transferências entre contas."
+      },
+      {
+        "titulo": "Dia do mês dos vencimentos",
+        "subtitulo": null
       }
     ],
     "kpis": [
@@ -893,6 +942,7 @@ export const TELAS: TelaGerada[] = [
       "Saídas realizadas",
       "Obrigações vencidas",
       "Valores a receber vencidos",
+      "Produção realizada",
       "Receita líquida",
       "Total de custos",
       "Total de despesas",
@@ -964,6 +1014,10 @@ export const TELAS: TelaGerada[] = [
       {
         "titulo": "Atraso médio por convênio",
         "subtitulo": "Dias depois do vencimento, ponderados pelo valor recebido no período."
+      },
+      {
+        "titulo": "Dia do mês dos vencimentos",
+        "subtitulo": null
       }
     ],
     "kpis": [
@@ -1016,6 +1070,10 @@ export const TELAS: TelaGerada[] = [
       {
         "titulo": "Por forma de pagamento",
         "subtitulo": "Forma registrada na baixa da parcela."
+      },
+      {
+        "titulo": "Dia do mês dos vencimentos",
+        "subtitulo": null
       }
     ],
     "kpis": [
@@ -1042,6 +1100,10 @@ export const TELAS: TelaGerada[] = [
     "area": "analiticos",
     "caminho": "Analíticos › Financeiro › Exames e auditoria",
     "paineis": [
+      {
+        "titulo": "Dia do mês dos vencimentos",
+        "subtitulo": null
+      },
       {
         "titulo": "Ticket médio por modalidade",
         "subtitulo": null
@@ -1122,6 +1184,17 @@ export const TELAS: TelaGerada[] = [
       "Vales (Débitos do Médico)",
       "Líquido estimado"
     ]
+  },
+  {
+    "href": "/plano-acao/financeiro",
+    "menu": "Plano de ação",
+    "titulo": "Plano de ação",
+    "descricao": "Ações do financeiro e o efeito no recebimento no prazo, prazo de recebimento, pagamentos em atraso e perdas.",
+    "permissao": "FINANCEIRO",
+    "area": "analiticos",
+    "caminho": "Analíticos › Financeiro › Plano de ação",
+    "paineis": [],
+    "kpis": []
   },
   {
     "href": "/diretoria",
@@ -1317,10 +1390,21 @@ export const TELAS: TelaGerada[] = [
     ]
   },
   {
+    "href": "/plano-acao/direcao",
+    "menu": "Plano de ação",
+    "titulo": "Plano de ação",
+    "descricao": "Ações da direção e o efeito nos laudos: tempo de laudo, % no prazo, revisões e reconvocações, antes × depois.",
+    "permissao": "DASHBOARD",
+    "area": "analiticos",
+    "caminho": "Analíticos › Direção › Plano de ação",
+    "paineis": [],
+    "kpis": []
+  },
+  {
     "href": "/nps",
     "menu": "NPS e avaliações",
     "titulo": "NPS e avaliações",
-    "descricao": "NPS das pesquisas da clínica e avaliações do Google: promotores, neutros, detratores, setores e comentários.",
+    "descricao": "NPS das pesquisas da clínica, avaliações do Google e Forms: detratores, setores, comentários, tratativas e resposta às avaliações do Google.",
     "permissao": "NPS",
     "area": "analiticos",
     "caminho": "Analíticos › Experiência do paciente › NPS e avaliações",

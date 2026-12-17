@@ -53,6 +53,9 @@ async function emCache<T>(chave: string, ms: number, forcar: boolean, ler: () =>
   return cache.consultar(chave, ms, forcar, ler, forcarAposMs)
 }
 
+/** Depois de responder no Google ou marcar resolvido no sistema de NPS: a próxima leitura vem da fonte. */
+export function esquecerLeituras() { cache.clear() }
+
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export async function npsRoutes(fastify: FastifyInstance) {

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { prisma } from '../../config/prismaAnalitico'
 import { lerConfigAnalise, type ConfigAnalise } from '../lib/config-analises'
 import { chegouTexto } from '../lib/realizado-sql'
-import { agendaFutura, painelAtendimento, type LinhaAtendimento, type LinhaVaga } from '../lib/atendimento'
+import { agendaFutura, painelAtendimento, painelReagendamentos, type LinhaAtendimento, type LinhaReagendamento, type LinhaVaga } from '../lib/atendimento'
 
 // Dashboard de atendimento (Analíticos → Recepção): vagas, agendados, compareceram, faltas, cancelados e encaixes
 // por dia, hora, modalidade, sala, médico, convênio e funcionário que agendou. Somente leitura no Clinux.
@@ -24,7 +24,7 @@ const hojeBr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_P
 const somaDias = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 
-async function linhas(inicio: string, fim: string, cfg: ConfigAnalise): Promise<LinhaAtendimento[]> {
+export async function linhas(inicio: string, fim: string, cfg: ConfigAnalise): Promise<LinhaAtendimento[]> {
   const chegou = chegouTexto('a')
   const rows = await prisma.$queryRawUnsafe<Array<{
     data: string; hora: number | null; sala: number; modalidade: number | null; medico: number | null; convenio: number | null; paciente: number | null
@@ -63,6 +63,96 @@ async function linhas(inicio: string, fim: string, cfg: ConfigAnalise): Promise<
       exames: Number(r.exames), examesRealizados: r.chegou ? Number(r.exames) : faturados, valor: Number((r.chegou ? r.valor : r.valor_faturados) ?? 0),
     }
   })
+}
+
+// Reagendamentos = transferencias do Clinux (regra em lib/atendimento.ts). Cada transferencia esta no log do Clinux
+// (campo "D. Transferencia" ou dt_transferido; compara so as letras). Sem log para o atendimento, usa a ultima
+// transferencia gravada nele (dt_transferido). O atendimento transferido fica com a data nova, que nao e anterior
+// a transferencia: por isso basta olhar atendimentos com data a partir do inicio do periodo (usa o indice de dt_data).
+const CAMPOS_TRANSFERENCIA = ['dtransferncia', 'dtransferencia', 'dttransferido', 'dtransferido']
+export async function reagendamentos(inicio: string, fim: string, cfg: ConfigAnalise): Promise<LinhaReagendamento[]> {
+  const rows = await prisma.$queryRawUnsafe<Array<{
+    atendimento: number; dia: string; sala: number; modalidade: number | null; medico: number | null; convenio: number | null; motivo: number | null; funcionario: number | null
+  }>>(`
+    WITH cand AS (
+      SELECT a.cd_atendimento, a.dt_transferido, a.cd_funcionario_transferencia, a.cd_motivo_transferencia, a.cd_sala, a.cd_medico
+      FROM atendimentos a
+      WHERE a.dt_data >= $1::date - 7 AND a.dt_transferido >= $1::date
+        AND a.cd_paciente IS NOT NULL AND a.cd_bloqueio IS NULL
+    ),
+    logs AS (
+      SELECT c.cd_atendimento, l.dt_log, l.cd_funcionario, TRIM(l.ds_after) AS depois
+      FROM cand c
+      JOIN log_clinux l ON l.cd_key = c.cd_atendimento
+      WHERE LOWER(TRIM(l.ds_table)) = 'atendimentos'
+        AND regexp_replace(LOWER(l.ds_field), '[^a-z]', '', 'g') = ANY($7::text[])
+        AND COALESCE(TRIM(l.ds_after), '') <> ''
+    ),
+    unicos AS (
+      SELECT DISTINCT ON (cd_atendimento, depois) cd_atendimento, dt_log AS em, cd_funcionario AS funcionario
+      FROM logs ORDER BY cd_atendimento, depois, dt_log
+    ),
+    tr AS (
+      SELECT cd_atendimento, em, funcionario FROM unicos WHERE em >= $1::date AND em < $2::date + 1
+      UNION ALL
+      SELECT c.cd_atendimento, c.dt_transferido, c.cd_funcionario_transferencia FROM cand c
+      WHERE c.dt_transferido < $2::date + 1 AND NOT EXISTS (SELECT 1 FROM logs g WHERE g.cd_atendimento = c.cd_atendimento)
+    )
+    SELECT tr.cd_atendimento AS atendimento, to_char(tr.em, 'YYYY-MM-DD') AS dia, c.cd_sala AS sala, sl.cd_modalidade AS modalidade,
+           c.cd_medico AS medico, ex.convenio, c.cd_motivo_transferencia AS motivo, COALESCE(tr.funcionario, c.cd_funcionario_transferencia) AS funcionario
+    FROM tr
+    JOIN cand c ON c.cd_atendimento = tr.cd_atendimento
+    JOIN salas sl ON sl.cd_sala = c.cd_sala
+    LEFT JOIN LATERAL (
+      SELECT (array_agg(pl.cd_fornecedor ORDER BY e.cd_exame))[1] AS convenio
+      FROM exames e LEFT JOIN planos pl ON pl.cd_plano = e.cd_plano
+      WHERE e.cd_atendimento = c.cd_atendimento AND COALESCE(e.cd_procedimento, 0) <> ALL($6::int[])
+    ) ex ON true
+    WHERE COALESCE(sl.cd_modalidade, 0) <> ALL($3::int[])
+      AND COALESCE(c.cd_medico, 0) <> ALL($4::int[])
+      AND COALESCE(ex.convenio, 0) <> ALL($5::int[])`,
+  inicio, fim, cfg.modalidadesExcluidas, cfg.medicosExcluidos, cfg.conveniosExcluidos, cfg.procedimentosExcluidos, CAMPOS_TRANSFERENCIA)
+  return rows.map(r => ({
+    atendimento: Number(r.atendimento), dia: r.dia, sala: Number(r.sala), modalidade: n(r.modalidade), medico: n(r.medico),
+    convenio: n(r.convenio), motivo: n(r.motivo), funcionario: n(r.funcionario),
+  }))
+}
+
+// Producao realizada do periodo (card da visao geral financeira): mesma regra de linhas(), mas agregada no banco,
+// para aceitar periodos longos. Valor = todos os exames se o paciente chegou, senao so os ja faturados.
+export async function producaoRealizada(inicio: string, fim: string, cfg: ConfigAnalise) {
+  const chegou = chegouTexto('a')
+  const rows = await prisma.$queryRawUnsafe<Array<{ valor: number | null; exames: bigint | null; antecedencia: number | null }>>(`
+    SELECT SUM(CASE WHEN x.chegou THEN COALESCE(x.valor, 0) ELSE COALESCE(x.valor_faturados, 0) END) AS valor,
+           SUM(CASE WHEN x.chegou THEN x.exames ELSE x.faturados END) AS exames,
+           AVG(x.antecedencia) FILTER (WHERE NOT x.cancelado AND x.antecedencia >= 0) AS antecedencia
+    FROM (
+      SELECT ${chegou} AS chegou, (COALESCE(a.ds_status = 1, false) OR a.dt_cancelado IS NOT NULL) AS cancelado,
+             CASE WHEN a.dt_agendamento IS NOT NULL THEN a.dt_data::date - a.dt_agendamento::date END AS antecedencia,
+             COALESCE(ex.exames, 0) AS exames, COALESCE(ex.faturados, 0) AS faturados, ex.valor, ex.valor_faturados
+      FROM atendimentos a
+      JOIN salas sl ON sl.cd_sala = a.cd_sala
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS exames, COUNT(*) FILTER (WHERE e.cd_lancamento IS NOT NULL) AS faturados,
+               SUM(COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0)) AS valor,
+               SUM(CASE WHEN e.cd_lancamento IS NOT NULL THEN COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0) ELSE 0 END) AS valor_faturados,
+               (array_agg(pl.cd_fornecedor ORDER BY e.cd_exame))[1] AS convenio
+        FROM exames e LEFT JOIN planos pl ON pl.cd_plano = e.cd_plano
+        WHERE e.cd_atendimento = a.cd_atendimento AND COALESCE(e.cd_procedimento, 0) <> ALL($6::int[])
+      ) ex ON true
+      WHERE a.dt_data >= $1::date AND a.dt_data <= $2::date
+        AND a.cd_paciente IS NOT NULL AND a.cd_bloqueio IS NULL
+        AND COALESCE(sl.cd_modalidade, 0) <> ALL($3::int[])
+        AND COALESCE(a.cd_medico, 0) <> ALL($4::int[])
+        AND COALESCE(ex.convenio, 0) <> ALL($5::int[])
+    ) x`,
+  inicio, fim, cfg.modalidadesExcluidas, cfg.medicosExcluidos, cfg.conveniosExcluidos, cfg.procedimentosExcluidos)
+  const r = rows[0]
+  return {
+    valor: Math.round(Number(r?.valor ?? 0) * 100) / 100,
+    exames: Number(r?.exames ?? 0),
+    antecedenciaMedia: r?.antecedencia === null || r?.antecedencia === undefined ? null : Math.round(Number(r.antecedencia) * 10) / 10,
+  }
 }
 
 // Vagas da grade (mesma regra da tela de metas do comercial): cada linha de horarios e uma vaga valida entre
@@ -113,19 +203,29 @@ export async function atendimentoDashRoutes(fastify: FastifyInstance) {
         comCache(`v|${hoje}|${ateFuturo}|${chaveCfg}`, Boolean(atualizar), () => vagas(hoje, ateFuturo, cfg)),
       ])
       const painel = painelAtendimento(lp, vp, hoje, f)
-      const [nSalas, nMedicos, nModalidades, nConvenios, nFuncionarios, nMotivos] = await Promise.all([
+      // Reagendamentos: se a consulta falhar, o resto da tela continua (o painel mostra o aviso).
+      let reag: ReturnType<typeof painelReagendamentos> | null = null, erroReagendamentos: string | null = null
+      try {
+        reag = painelReagendamentos(await comCache(`r|${inicio}|${fim}|${chaveCfg}`, Boolean(atualizar), () => reagendamentos(inicio, fim, cfg)), f)
+      } catch (err) {
+        request.log.error({ err }, 'reagendamentos do atendimento')
+        erroReagendamentos = `Não consegui calcular os reagendamentos: ${erro(err)}`
+      }
+      const [nSalas, nMedicos, nModalidades, nConvenios, nFuncionarios, nMotivos, nMotivosTransf] = await Promise.all([
         nomes('salas', 'cd_sala', 'ds_sala', [...lp.map(l => l.sala), ...vp.map(v => v.sala)]),
         nomes('medicos', 'cd_medico', 'ds_medico', [...lp.map(l => l.medico), ...vp.map(v => v.medico)]),
         nomes('modalidades', 'cd_modalidade', 'ds_modalidade', [...lp.map(l => l.modalidade), ...vp.map(v => v.modalidade)]),
         nomes('fornecedores', 'cd_fornecedor', 'ds_fornecedor', lp.map(l => l.convenio)),
-        nomes('funcionarios', 'cd_funcionario', 'ds_funcionario', painel.porFuncionario.map(g => g.chave)),
+        nomes('funcionarios', 'cd_funcionario', 'ds_funcionario', [...painel.porFuncionario.map(g => g.chave), ...(reag?.porFuncionario.map(g => g.chave) ?? [])]),
         nomes('atendimentos_cancelamentos', 'cd_cancelamento', 'ds_cancelamento', painel.motivos.map(m => m.motivo)),
+        nomes('atendimentos_transferencias', 'cd_motivo_transferencia', 'ds_motivo_transferencia', reag?.porMotivo.map(m => m.chave) ?? []),
       ])
       return {
         periodo: { inicio, fim }, hoje, filtros: f,
         ...painel,
         futuro: agendaFutura(lf, vf, hoje, f),
-        nomes: { salas: nSalas, medicos: nMedicos, modalidades: nModalidades, convenios: nConvenios, funcionarios: nFuncionarios, motivos: nMotivos },
+        reagendamentos: reag, erroReagendamentos,
+        nomes: { salas: nSalas, medicos: nMedicos, modalidades: nModalidades, convenios: nConvenios, funcionarios: nFuncionarios, motivos: nMotivos, motivosTransferencia: nMotivosTransf },
         atualizadoEm: new Date().toISOString(),
       }
     } catch (err) {

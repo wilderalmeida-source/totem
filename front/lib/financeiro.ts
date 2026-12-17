@@ -26,6 +26,8 @@ export type RespostaFinanceiro = {
   atrasosMensais: Array<{ mes: string; tipo: string | null; valor: number }>
   receita90: number
   naoConciliado: { parcelas: number; valor: number }
+  /** Produção realizada (regra da tela de atendimento); null se a consulta falhou. */
+  producao?: { valor: number; exames: number; antecedenciaMedia: number | null } | null
   pagar?: {
     abertos: Array<{ cdFornecedor: number | null; cdConta: number; cdCentro: number | null; prazo: string; valor: number; parcelas: number }>
     pagos: PagoFin[]

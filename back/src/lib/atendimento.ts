@@ -123,3 +123,49 @@ export function agendaFutura(linhas: LinhaAtendimento[], vagas: LinhaVaga[], hoj
     .sort((a, b) => String(a.chave).localeCompare(String(b.chave)))
     .map(g => ({ dia: String(g.chave), vagas: g.vagas, agendados: g.agendados, encaixes: g.encaixes, ocupacao: g.ocupacao, livres: g.vagas === null ? null : Math.max(0, g.vagas - (g.agendados - g.encaixes)) }))
 }
+
+// ---------------- Reagendamentos (transferências) ----------------
+// No Clinux, reagendar = "Transferir" o atendimento para outro dia/horário. A tabela atendimentos guarda só a
+// ÚLTIMA transferência (dt_transferido, cd_funcionario_transferencia, cd_motivo_transferencia); cada transferência
+// fica no log do Clinux (campo "D. Transferência"). Conta uma linha por transferência, pela data em que foi feita.
+// Sala, médico, modalidade, convênio e motivo são os atuais do atendimento (depois da última transferência).
+
+export type LinhaReagendamento = {
+  atendimento: number; dia: string; sala: number; modalidade: number | null; medico: number | null; convenio: number | null
+  motivo: number | null; funcionario: number | null
+}
+
+/** Segunda-feira da semana de uma data ISO. */
+export const inicioSemana = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00Z`)
+  return new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)
+}
+
+const contar = <K extends string | number | null>(linhas: LinhaReagendamento[], chave: (l: LinhaReagendamento) => K) => {
+  const m = new Map<K, number>()
+  for (const l of linhas) m.set(chave(l), (m.get(chave(l)) ?? 0) + 1)
+  return [...m.entries()].map(([k, n]) => ({ chave: k, reagendamentos: n }))
+}
+const porChave = (a: { chave: string | number | null }, b: { chave: string | number | null }) => String(a.chave).localeCompare(String(b.chave))
+const porTotal = (a: { reagendamentos: number }, b: { reagendamentos: number }) => b.reagendamentos - a.reagendamentos
+
+export function painelReagendamentos(todas: LinhaReagendamento[], f: FiltroAtendimento) {
+  const linhas = todas.filter(x =>
+    (!f.modalidade || x.modalidade === f.modalidade) && (!f.sala || x.sala === f.sala) && (!f.medico || x.medico === f.medico) && (!f.convenio || x.convenio === f.convenio))
+  const atendimentos = new Set(linhas.map(l => l.atendimento)).size
+  const dias = new Set(linhas.map(l => l.dia)).size
+  return {
+    total: linhas.length,
+    atendimentos,
+    // Atendimentos transferidos mais de uma vez dentro do período.
+    repetidos: contar(linhas, l => l.atendimento).filter(g => g.reagendamentos > 1).length,
+    mediaDia: dias ? Math.round((linhas.length / dias) * 10) / 10 : null,
+    porDia: contar(linhas, l => l.dia).sort(porChave),
+    porSemana: contar(linhas, l => inicioSemana(l.dia)).sort(porChave),
+    porMes: contar(linhas, l => l.dia.slice(0, 7)).sort(porChave),
+    porDiaSemana: contar(linhas, l => new Date(`${l.dia}T12:00:00Z`).getUTCDay()).sort((a, b) => Number(a.chave) - Number(b.chave)),
+    porMotivo: contar(linhas, l => l.motivo).sort(porTotal),
+    porFuncionario: contar(linhas, l => l.funcionario).sort(porTotal),
+    porModalidade: contar(linhas, l => l.modalidade).sort(porTotal),
+  }
+}

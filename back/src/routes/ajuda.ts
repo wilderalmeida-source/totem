@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { ajudaDaTela, carregarModelo, obterIndice, perguntar, statusModelo } from '../lib/ajuda'
 import { responderComDados } from '../lib/ajuda-dados/intencoes'
+import { areaSemAcesso, podeVerDoc } from '../lib/ajuda-acesso'
 import { configIA } from '../lib/ia/cloudflare'
 import { iaDisponivel, reservarUso, responderComIA } from '../lib/ia/orquestrador'
 
@@ -24,19 +25,24 @@ export async function ajudaRoutes(fastify: FastifyInstance) {
     const q = z.object({ q: z.string().trim().min(2).max(200), tela: href.optional() }).safeParse(request.query)
     if (!q.success) return reply.code(400).send({ error: 'Escreva a pergunta (de 2 a 200 caracteres).' })
     // Pergunta de números (catálogo): responde com dados; a busca na ajuda vem junto (telas e conceitos ligados).
+    const perms = permissoes(request.headers)
+    // Área que o usuário não pode ver (ex.: faturamento sem a permissão): não busca nem calcula nada.
+    const area = areaSemAcesso(q.data.q, perms)
+    if (area) return { modo: 'palavras', encontrou: false, resultados: [], dados: null, semPermissao: true, areaSemAcesso: area, erroDados: null }
     let dados = null, semPermissao = false, erroDados: string | null = null
     try {
-      const r = await responderComDados(q.data.q, hojeBr(), permissoes(request.headers))
+      const r = await responderComDados(q.data.q, hojeBr(), perms)
       if (r && 'semPermissao' in r) semPermissao = true
       else dados = r
     } catch (err) { request.log.error({ err }, 'ajudante com dados'); erroDados = `Não consegui calcular agora: ${erro(err)}` }
-    return { ...(await perguntar(q.data.q, q.data.tela)), dados, semPermissao, erroDados }
+    return { ...(await perguntar(q.data.q, q.data.tela, perms)), dados, semPermissao, erroDados }
   })
 
   fastify.get('/clinux/ajuda/tela', async (request, reply) => {
     const q = z.object({ href }).safeParse(request.query)
     if (!q.success) return reply.code(400).send({ error: 'Tela inválida.' })
-    return { ajuda: ajudaDaTela(q.data.href), modelo: statusModelo().estado }
+    const ajuda = ajudaDaTela(q.data.href)
+    return { ajuda: ajuda && podeVerDoc(ajuda.tela.permissao, permissoes(request.headers)) ? ajuda : null, modelo: statusModelo().estado }
   })
 
   fastify.get('/clinux/ajuda/status', async () => ({ ...statusModelo(), iaNuvem: iaDisponivel() }))

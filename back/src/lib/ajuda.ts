@@ -151,11 +151,14 @@ export const obterIndice = () => (indice ??= indexar(montarDocs()))
 
 export type Resultado = Omit<DocAjuda, 'busca' | 'telas' | 'destaque'> & { confianca: number }
 
-export async function perguntar(pergunta: string, telaAtual?: string) {
+/** permissoes: se vier, só entram telas, gráficos e conceitos de telas que o usuário pode abrir. */
+export async function perguntar(pergunta: string, telaAtual?: string, permissoes?: string[]) {
   const ind = obterIndice()
   const pal = pontuarPalavras(ind, pergunta)
   const sig = await pontuarSignificado(pergunta).catch(() => null)
+  const visivel = (d: DocAjuda) => !permissoes || d.permissao === null || permissoes.includes('*') || permissoes.includes(d.permissao)
   const notas = ind.docs.map((d, i) => {
+    if (!visivel(d)) return -1
     let n = sig ? 0.5 * sig[i] + 0.5 * pal[i] : pal[i]
     if (telaAtual && d.telas.includes(telaAtual)) n += 0.05
     if (d.tipo === 'grafico') n -= 0.05 // em empate, a tela/conceito explica melhor que um gráfico solto

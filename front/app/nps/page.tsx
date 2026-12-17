@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, CalendarRange, CheckCircle2, Download, Frown, Info, Meh, MessageCircleReply, MessageSquareHeart, MessagesSquare, Phone,
-  ClipboardList, ExternalLink, Layers, MessageSquareText, RefreshCw, Smile, Star, ThumbsDown, ThumbsUp, Trophy, X,
+  ClipboardCheck, ClipboardList, ExternalLink, Layers, MessageSquareText, RefreshCw, Smile, Star, ThumbsDown, ThumbsUp, Trophy, X,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COR, CaixaTooltip, Kpi, Painel, Vazio, eixo, formatarData } from "@/components/dashboard/wait-charts";
@@ -14,6 +14,8 @@ import {
   porSetor, rankingSetores, serie, textoNps, variacaoPontos, zonaNps,
   type AvaliacaoGoogle, type Classe, type Contagem, type Foco, type Fonte, type ItemMisto, type RespostaDashboardNps, type RespostaForms, type RespostaNps,
 } from "@/lib/nps";
+import { GavetaTratativa, RodapeTratativa, TratativasContexto } from "@/components/nps/Tratativas";
+import { filaPendentes, type RespostaTratativas } from "@/lib/nps-tratativas";
 
 const COR_CLASSE: Record<Classe, string> = { promotor: COR.ok, neutro: COR.atencao, detrator: COR.critico };
 const ROTULO_CLASSE: Record<Classe, string> = { promotor: "Promotores", neutro: "Neutros", detrator: "Detratores" };
@@ -84,7 +86,7 @@ function Aviso({ tipo, children }: { tipo: "erro" | "info"; children: React.Reac
     : <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600"><Info size={18} className="mt-0.5 shrink-0 text-blue-600" /><div>{children}</div></div>;
 }
 
-type Lista = "todas" | "detrator" | "neutro" | "promotor" | "google" | "forms";
+type Lista = "pendentes" | "todas" | "detrator" | "neutro" | "promotor" | "google" | "forms";
 
 const NOME_FONTE: Record<Fonte, string> = { pesquisa: "Pesquisa", google: "Google", forms: "Forms" };
 const COR_FONTE: Record<Fonte, string> = { pesquisa: COR.primaria, google: COR_GOOGLE, forms: COR_FORMS };
@@ -106,21 +108,32 @@ export default function NpsPage() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [setor, setSetor] = useState<string | null>(null);
-  const [lista, setLista] = useState<Lista>("detrator");
+  const [lista, setLista] = useState<Lista>("pendentes");
   const [soComentario, setSoComentario] = useState(true);
   const [googleFiltro, setGoogleFiltro] = useState<"todas" | Classe | "sem-resposta">("todas");
   const [formsFiltro, setFormsFiltro] = useState<"todas" | Classe>("todas");
   const [limite, setLimite] = useState(50);
   const [foco, setFoco] = useState<Foco | null>(null);
   const [todasFiltro, setTodasFiltro] = useState<"todas" | Classe>("todas");
+  const [trat, setTrat] = useState<RespostaTratativas | null>(null);
+  const [tratErro, setTratErro] = useState("");
+  const [itemTratar, setItemTratar] = useState<ItemMisto | null>(null);
+  // Resposta publicada/apagada agora: vale até a próxima leitura do Google.
+  const [respostasLocais, setRespostasLocais] = useState<Record<string, { resposta: string | null; respondidaEm: string | null }>>({});
 
   const carregar = useCallback(async (forcar = false) => {
     setCarregando(true);
     try {
-      const res = await fetch(`/api/backend/clinux/nps/resumo?${new URLSearchParams({ inicio, fim, ...(forcar ? { atualizar: "1" } : {}) })}`, { cache: "no-store" });
+      const [res, resT] = await Promise.all([
+        fetch(`/api/backend/clinux/nps/resumo?${new URLSearchParams({ inicio, fim, ...(forcar ? { atualizar: "1" } : {}) })}`, { cache: "no-store" }),
+        fetch(`/api/backend/clinux/nps/tratativas?${new URLSearchParams({ inicio, fim })}`, { cache: "no-store" }).catch(() => null),
+      ]);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Não foi possível carregar os dados.");
-      setDados(json); setErro("");
+      // As tratativas são à parte: se falharem, o dashboard continua.
+      const jT = resT ? await resT.json().catch(() => ({})) : {};
+      if (resT?.ok && jT.tratativas) { setTrat(jT); setTratErro(""); } else { setTrat(null); setTratErro(jT.error ?? "Não foi possível carregar as tratativas."); }
+      setDados(json); setErro(""); setRespostasLocais({});
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar os dados.");
     } finally { setCarregando(false); }
@@ -130,7 +143,7 @@ export default function NpsPage() {
   useEffect(() => { setLimite(50); }, [lista, setor, soComentario, googleFiltro, formsFiltro, todasFiltro]);
 
   const respostas = useMemo(() => dados?.nps.respostas ?? [], [dados]);
-  const avaliacoes = useMemo(() => dados?.google.avaliacoes ?? [], [dados]);
+  const avaliacoes = useMemo(() => (dados?.google.avaliacoes ?? []).map(a => (respostasLocais[a.id] ? { ...a, ...respostasLocais[a.id] } : a)), [dados, respostasLocais]);
   // Modo "places" (chave de API): são só as 5 avaliações mais relevantes, de qualquer data. Ficam fora das contas do período.
   const googlePlaces = dados?.google.modo === "places";
   const avaliacoesPeriodo = useMemo(() => (googlePlaces ? [] : avaliacoes), [avaliacoes, googlePlaces]);
@@ -162,6 +175,7 @@ export default function NpsPage() {
   const semResposta = avaliacoesPeriodo.filter(a => !a.resposta).length;
   const detratoresPendentes = doSetor.filter(r => classeNota(r.nota) === "detrator" && !r.resolvido).length;
 
+  const pendentes = useMemo(() => (trat ? filaPendentes(todos.filter(i => !setor || (i.setor !== null && chaveSetor(i.setor) === chaveSetor(setor))), trat.tratativas) : []), [todos, trat, setor]);
   const itensForms = useMemo(() => doForms.filter(r => (formsFiltro === "todas" || r.classe === formsFiltro) && (!soComentario || r.comentario)), [doForms, formsFiltro, soComentario]);
   const itensTodas = useMemo(() => todos.filter(i => (!setor || (i.setor !== null && chaveSetor(i.setor) === chaveSetor(setor))) && (todasFiltro === "todas" || i.classe === todasFiltro) && (!soComentario || i.comentario)), [todos, setor, todasFiltro, soComentario]);
   const itensPesquisa = useMemo(() => (lista === "google" || lista === "forms" || lista === "todas" ? [] : doSetor.filter(r => classeNota(r.nota) === lista && (!soComentario || r.comentario))), [doSetor, lista, soComentario]);
@@ -180,11 +194,14 @@ export default function NpsPage() {
   const temGoogleCompleto = temGoogle && !googlePlaces;
   const temForms = Boolean(dados?.forms?.configurado && !dados.forms.erro);
   const nomeForms = dados?.forms?.titulo ? `Forms · ${dados.forms.titulo}` : "Google Forms";
-  const totalLista = lista === "google" ? itensGoogle.length : lista === "forms" ? itensForms.length : lista === "todas" ? itensTodas.length : itensPesquisa.length;
+  const totalLista = lista === "pendentes" ? pendentes.length : lista === "google" ? itensGoogle.length : lista === "forms" ? itensForms.length : lista === "todas" ? itensTodas.length : itensPesquisa.length;
   const fontesPesquisa: Fonte[] = ["pesquisa"];
   const comSetor = (f: Foco): Foco => (setor ? { ...f, setor, titulo: `${f.titulo} · ${setor}` } : f);
 
+  const contexto = { dados: trat, abrir: setItemTratar };
+
   return (
+    <TratativasContexto.Provider value={contexto}>
     <main className="p-4 md:p-8">
       <div className="mx-auto max-w-[1400px] space-y-6 pb-20">
         <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -222,6 +239,12 @@ export default function NpsPage() {
               Setor: {setor}<X size={14} />
             </button>
           )}
+          {trat && pendentes.length > 0 && (
+            <button onClick={() => { setLista("pendentes"); document.getElementById("comentarios")?.scrollIntoView({ behavior: "smooth" }); }}
+              className="flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-sm font-bold text-red-700 hover:bg-red-100">
+              <ClipboardCheck size={15} />{fmtN(pendentes.length)} a tratar
+            </button>
+          )}
           {dados && <span className="text-xs text-slate-400">Comparação com {formatarData(dados.anterior.inicio)} a {formatarData(dados.anterior.fim)}.</span>}
         </section>
 
@@ -232,6 +255,7 @@ export default function NpsPage() {
         {dados?.google.erro && <Aviso tipo="erro">{dados.google.erro}</Aviso>}
         {temGoogle && googlePlaces && <Aviso tipo="info"><b>Google pela chave de API:</b> o Google entrega a nota geral, o total e só as 5 avaliações que ele considera mais relevantes (de qualquer data, sem a resposta da clínica). Por isso o Google fica fora do NPS estimado e dos gráficos do período. Para ter todas as avaliações, use o acesso completo do Business Profile (OAuth).</Aviso>}
         {dados?.forms?.erro && <Aviso tipo="erro">{dados.forms.erro}</Aviso>}
+        {dados && tratErro && <Aviso tipo="erro">Tratativas: {tratErro}</Aviso>}
 
         <AvisoCarregando ativo={carregando} />
         {!dados && carregando ? <div className="h-[600px] animate-pulse rounded-3xl bg-slate-200/70" /> : dados && (
@@ -481,8 +505,9 @@ export default function NpsPage() {
               </Painel>
             </div>
 
-            <Painel titulo="Comentários dos pacientes" subtitulo={dados.contatos ? "Contato dos pacientes visível pela sua permissão (dados pessoais: use só para retornar o atendimento)." : "Detratores pedem retorno: trate pelo painel do sistema de NPS."} icone={MessageCircleReply}
-              acao={<Alternador valor={lista} onChange={v => setLista(v as Lista)} opcoes={[["todas", `Todas as fontes (${todos.length})`], ["detrator", `Detratores (${interno.detratores})`], ["neutro", `Neutros (${interno.neutros})`], ["promotor", `Promotores (${interno.promotores})`], ["google", googlePlaces ? "Google (5 relevantes)" : `Google (${avaliacoes.length})`], ...(temForms ? [["forms", `Forms (${doForms.length})`] as [string, string]] : [])]} />}>
+            <div id="comentarios" className="scroll-mt-4">
+            <Painel titulo="Comentários dos pacientes" subtitulo={`${dados.contatos ? "Contato dos pacientes visível pela sua permissão (dados pessoais: use só para retornar o atendimento). " : ""}“A tratar”: detratores e avaliações do Google sem resposta, ainda sem tratativa encerrada, dos mais antigos para os mais novos.`} icone={MessageCircleReply}
+              acao={<Alternador valor={lista} onChange={v => setLista(v as Lista)} opcoes={[...(trat ? [["pendentes", `A tratar (${pendentes.length})`] as [string, string]] : []), ["todas", `Todas as fontes (${todos.length})`], ["detrator", `Detratores (${interno.detratores})`], ["neutro", `Neutros (${interno.neutros})`], ["promotor", `Promotores (${interno.promotores})`], ["google", googlePlaces ? "Google (5 relevantes)" : `Google (${avaliacoes.length})`], ...(temForms ? [["forms", `Forms (${doForms.length})`] as [string, string]] : [])]} />}>
               <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
                 <label className="flex items-center gap-2 font-semibold text-slate-600"><input type="checkbox" checked={soComentario} onChange={e => setSoComentario(e.target.checked)} className="h-4 w-4 accent-blue-600" />Só com comentário</label>
                 {lista === "google" && (
@@ -503,7 +528,9 @@ export default function NpsPage() {
                 )}
                 {lista === "google" && googlePlaces && <span className="text-xs text-slate-400">As 5 avaliações que o Google considera mais relevantes, de qualquer data.</span>}
               </div>
-              {lista === "google"
+              {lista === "pendentes"
+                ? <ListaMista itens={pendentes.slice(0, limite)} escala={dados.forms?.escala ?? null} />
+                : lista === "google"
                 ? <ListaGoogle itens={itensGoogle.slice(0, limite)} semSelo={googlePlaces} />
                 : lista === "forms" ? <ListaForms itens={itensForms.slice(0, limite)} escala={dados.forms?.escala ?? null} />
                 : lista === "todas" ? <ListaMista itens={itensTodas.slice(0, limite)} escala={dados.forms?.escala ?? null} />
@@ -514,11 +541,21 @@ export default function NpsPage() {
                 </button>
               )}
             </Painel>
+            </div>
           </div>
         )}
       </div>
       {foco && <GavetaComentarios foco={foco} itens={todos} escala={dados?.forms?.escala ?? null} onFechar={() => setFoco(null)} />}
+      {itemTratar && trat && (
+        <GavetaTratativa item={itemTratar} dados={trat} onFechar={() => setItemTratar(null)}
+          onTratativa={(chave, t) => setTrat(d => (d ? { ...d, tratativas: { ...d.tratativas, [chave]: t } } : d))}
+          onRespostaGoogle={(id, resposta, respondidaEm) => {
+            setRespostasLocais(r => ({ ...r, [id]: { resposta, respondidaEm } }));
+            setItemTratar(i => (i && i.fonte === "google" && i.r.id === id ? { ...i, r: { ...i.r, resposta, respondidaEm } } : i));
+          }} />
+      )}
     </main>
+    </TratativasContexto.Provider>
   );
 }
 
@@ -606,10 +643,7 @@ function CartaoPesquisa({ r, selo = false }: { r: RespostaNps; selo?: boolean })
             <p className="text-xs text-slate-500">{dataHora(r.data)}{r.protocolo && <> · <span className="font-mono font-semibold text-slate-600">{r.protocolo}</span></>}</p>
           </div>
         </div>
-        {c === "detrator"
-          ? (r.resolvido ? <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={13} />Resolvido</span>
-            : <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-700">Sem resolver</span>)
-          : <Icone size={20} className="shrink-0" style={{ color: COR_CLASSE[c] }} />}
+        <Icone size={20} className="shrink-0" style={{ color: COR_CLASSE[c] }} />
       </div>
       {r.comentario ? <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{r.comentario}</p> : <p className="mt-3 text-sm italic text-slate-400">Sem comentário.</p>}
       {r.contato && (r.contato.nome || r.contato.telefone) && (
@@ -618,6 +652,7 @@ function CartaoPesquisa({ r, selo = false }: { r: RespostaNps; selo?: boolean })
           {r.contato.telefone && <a href={`tel:${r.contato.telefone.replace(/[^\d+]/g, "")}`} className="font-semibold text-blue-700 hover:underline">{r.contato.telefone}</a>}
         </p>
       )}
+      <RodapeTratativa item={misturar([r], [], [])[0]} />
     </li>
   );
 }
@@ -636,6 +671,7 @@ function CartaoGoogle({ a, semResposta = false, selo = false }: { a: AvaliacaoGo
       </div>
       {a.comentario ? <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{a.comentario}</p> : <p className="mt-3 text-sm italic text-slate-400">Só a nota, sem comentário.</p>}
       {a.resposta && <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-600"><b className="text-slate-700">Resposta da clínica:</b> {a.resposta}</p>}
+      {!semResposta && <RodapeTratativa item={misturar([], [a], [])[0]} />}
     </li>
   );
 }
@@ -655,6 +691,7 @@ function CartaoForms({ r, escala, selo = false }: { r: RespostaForms; escala: { 
         <Icone size={20} className="shrink-0" style={{ color: COR_CLASSE[r.classe] }} />
       </div>
       {r.comentario ? <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{r.comentario}</p> : <p className="mt-3 text-sm italic text-slate-400">Sem comentário.</p>}
+      <RodapeTratativa item={misturar([], [], [r])[0]} />
     </li>
   );
 }
