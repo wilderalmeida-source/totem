@@ -15,7 +15,7 @@ const routePermissions: Array<[string, string]> = [
   ['/configuracao-atrasos', 'PAINEIS'], ['/parcerias', 'PAINEIS'],
   ['/status', 'STATUS'], ['/monitoramento', 'LOGS'], ['/logs', 'LOGS'], ['/usuarios', 'USUARIOS'],
   ['/dashboard', 'DASHBOARD'], ['/desempenho', 'DASHBOARD'], ['/erros', 'DASHBOARD'], ['/laudos', 'DASHBOARD'], ['/maquinas', 'DASHBOARD'], ['/nps', 'NPS'], ['/diretoria', 'DIRETORIA'], ['/financeiro', 'FINANCEIRO'], ['/dre', 'DRE'], ['/faturamento', 'FATURAMENTO'], ['/comercial', 'COMERCIAL'], ['/repasse', 'REPASSE'], ['/configuracao-analises', 'DASHBOARD'],
-  ['/plano-acao/recepcao', 'DASHBOARD'], ['/plano-acao/direcao', 'DASHBOARD'], ['/plano-acao/comercial', 'COMERCIAL'], ['/plano-acao/faturamento', 'FATURAMENTO'], ['/plano-acao/financeiro', 'FINANCEIRO'],
+  ['/plano-acao/recepcao', 'DASHBOARD'], ['/plano-acao/direcao', 'DASHBOARD'], ['/plano-acao/faturamento', 'FATURAMENTO'], ['/plano-acao/financeiro', 'FINANCEIRO'],
   ['/api/guiches', 'GUICHES'], ['/api/paineis-config', 'PAINEIS'],
   ['/acesso-totem', 'USUARIOS'],
 ];

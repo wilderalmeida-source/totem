@@ -30,6 +30,8 @@ type Resposta = {
   motivos: Array<{ motivo: number | null; cancelados: number }>
   futuro: Array<{ dia: string; vagas: number | null; agendados: number; encaixes: number; ocupacao: number | null; livres: number | null }>
   reagendamentos: Reagendamentos | null; erroReagendamentos: string | null
+  anterior: Partial<Record<"vagas" | "agendados" | "ocupacao" | "cancelados" | "compareceram" | "faltas" | "comparecimento" | "reagendamentos", number | null>> | null
+  periodoAnterior: { inicio: string; fim: string; decorridosFim: string | null }
   nomes: Record<"salas" | "medicos" | "modalidades" | "convenios" | "funcionarios" | "motivos" | "motivosTransferencia", Record<string, string>>
   atualizadoEm: string
 };
@@ -46,6 +48,9 @@ const fmtN = (n: number) => Math.round(n).toLocaleString("pt-BR");
 const fmtP = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+// Variação % de contagens e diferença em pontos percentuais de taxas, contra o período anterior.
+const varPct = (atual: number | null | undefined, antes: number | null | undefined) => (atual === null || atual === undefined || !antes ? null : Math.round(((atual - antes) / antes) * 1000) / 10);
+const varPp = (atual: number | null | undefined, antes: number | null | undefined) => (atual === null || atual === undefined || antes === null || antes === undefined ? null : Math.round((atual - antes) * 10) / 10);
 const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 type Preset = "hoje" | "7d" | "mes" | "anterior" | "30d";
 function periodo(p: Preset): [string, string] {
@@ -84,6 +89,7 @@ export default function DashboardAtendimento() {
   const opcoes = (tipo: keyof Resposta["nomes"]) => Object.entries(dados?.nomes[tipo] ?? {}).sort((a, b) => a[1].localeCompare(b[1]));
   const filtrar = (k: Filtro, v: number | null) => setF(x => { const n = { ...x }; if (v === null) delete n[k]; else n[k] = v; return n; });
   const t = dados?.totais;
+  const a = dados?.anterior;
   const serieDia = useMemo(() => (dados?.porDia ?? []).map(d => ({ ...d, rotulo: ddmm(String(d.chave)) })), [dados]);
   const serieHora = useMemo(() => (dados?.porHora ?? []).map(d => ({ ...d, rotulo: `${String(d.chave).padStart(2, "0")}h` })), [dados]);
   const serieSemana = useMemo(() => (dados?.porSemana ?? []).map(d => ({ ...d, rotulo: SEMANA[Number(d.chave)] })), [dados]);
@@ -163,16 +169,23 @@ export default function DashboardAtendimento() {
         {dados && t && (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Kpi titulo="Vagas na agenda" valor={t.vagas === null ? "—" : fmtN(t.vagas)} icone={CalendarDays} variacao={null} detalhe={t.vagas === null ? "vagas não têm convênio: tire o filtro de convênio" : `${fmtN(Math.max(0, t.vagas - t.agendados))} sem paciente`} destaque={COR.primaria} />
-              <Kpi titulo="Agendados" valor={fmtN(t.agendados)} icone={CalendarClock} variacao={null} detalhe={`${fmtN(t.encaixes)} encaixes · ${fmtN(t.futuros + t.aguardando)} ainda por vir`} destaque={COR.primaria} />
-              <Kpi titulo="Taxa de ocupação" valor={fmtP(t.ocupacao)} icone={Gauge} variacao={null} detalhe="agendados na grade ÷ vagas (encaixes não ocupam vaga)" destaque={COR.secundaria} />
-              <Kpi titulo="Taxa de comparecimento" valor={fmtP(t.comparecimento)} icone={UserCheck} variacao={null} detalhe="só dias encerrados (hoje e futuro fora)" destaque={COR.ok} />
-              <Kpi titulo="Compareceram" valor={fmtN(t.compareceram)} icone={CheckCircle2} variacao={null} detalhe={`${fmtN(t.pacientes)} pacientes · ${fmtN(t.examesRealizados)} exames`} destaque={COR.ok} />
-              <Kpi titulo="Faltas" valor={fmtN(t.faltas)} icone={UserX} variacao={null} detalhe={`${fmtP(t.faltasPct)} dos agendados de dias encerrados`} destaque={COR.critico} />
-              <Kpi titulo="Cancelados" valor={fmtN(t.cancelados)} icone={Ban} variacao={null} detalhe={t.aguardando ? `${fmtN(t.aguardando)} aguardando chegar hoje` : "desmarcados no Clinux"} destaque={COR.atencao} />
-              <Kpi titulo="Reagendamentos" valor={dados.reagendamentos ? fmtN(dados.reagendamentos.total) : "—"} icone={CalendarSync} variacao={null}
+              <Kpi titulo="Vagas na agenda" valor={t.vagas === null ? "—" : fmtN(t.vagas)} icone={CalendarDays} variacao={varPct(t.vagas, a?.vagas)} menorMelhor={false} detalhe={t.vagas === null ? "vagas não têm convênio: tire o filtro de convênio" : `${fmtN(Math.max(0, t.vagas - t.agendados))} sem paciente`} destaque={COR.primaria} />
+              <Kpi titulo="Agendados" valor={fmtN(t.agendados)} icone={CalendarClock} variacao={varPct(t.agendados, a?.agendados)} menorMelhor={false} detalhe={`${fmtN(t.encaixes)} encaixes · ${fmtN(t.futuros + t.aguardando)} ainda por vir`} destaque={COR.primaria} />
+              <Kpi titulo="Taxa de ocupação" valor={fmtP(t.ocupacao)} icone={Gauge} variacao={varPp(t.ocupacao, a?.ocupacao)} menorMelhor={false} sufixoVariacao=" p.p." detalhe="agendados na grade ÷ vagas (encaixes não ocupam vaga)" destaque={COR.secundaria} />
+              <Kpi titulo="Taxa de comparecimento" valor={fmtP(t.comparecimento)} icone={UserCheck} variacao={varPp(t.comparecimento, a?.comparecimento)} menorMelhor={false} sufixoVariacao=" p.p." detalhe="só dias encerrados (hoje e futuro fora)" destaque={COR.ok} />
+              <Kpi titulo="Compareceram" valor={fmtN(t.compareceram)} icone={CheckCircle2} variacao={varPct(t.compareceram, a?.compareceram)} menorMelhor={false} detalhe={`${fmtN(t.pacientes)} pacientes · ${fmtN(t.examesRealizados)} exames`} destaque={COR.ok} />
+              <Kpi titulo="Faltas" valor={fmtN(t.faltas)} icone={UserX} variacao={varPct(t.faltas, a?.faltas)} detalhe={`${fmtP(t.faltasPct)} dos agendados de dias encerrados`} destaque={COR.critico} />
+              <Kpi titulo="Cancelados" valor={fmtN(t.cancelados)} icone={Ban} variacao={varPct(t.cancelados, a?.cancelados)} detalhe={t.aguardando ? `${fmtN(t.aguardando)} aguardando chegar hoje` : "desmarcados no Clinux"} destaque={COR.atencao} />
+              <Kpi titulo="Reagendamentos" valor={dados.reagendamentos ? fmtN(dados.reagendamentos.total) : "—"} icone={CalendarSync} variacao={varPct(dados.reagendamentos?.total, a?.reagendamentos)}
                 detalhe={dados.reagendamentos ? `${fmtN(dados.reagendamentos.atendimentos)} atendimentos transferidos · média ${dados.reagendamentos.mediaDia === null ? "—" : dados.reagendamentos.mediaDia.toLocaleString("pt-BR")}/dia` : "não foi possível calcular"} destaque={COR.secundaria} />
             </div>
+
+            {dados.periodoAnterior && (
+              <p className="-mt-3 text-xs text-slate-400">
+                Comparação com {ddmm(dados.periodoAnterior.inicio)} a {ddmm(dados.periodoAnterior.fim)} (mesmo número de dias, logo antes do período)
+                {dados.periodoAnterior.decorridosFim ? `; compareceram, faltas e comparecimento comparam até ${ddmm(dados.periodoAnterior.decorridosFim)}, os mesmos dias já encerrados` : ""}. Taxas em pontos percentuais (p.p.).
+              </p>
+            )}
 
             <Painel titulo="Agenda por dia" subtitulo="Barras: o que aconteceu com cada agendamento. Linha: vagas da grade de horários." icone={CalendarDays}>
               {serieDia.length ? (

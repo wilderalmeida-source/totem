@@ -189,6 +189,12 @@ export async function errosRoutes(fastify: FastifyInstance) {
   })
 }
 
+/** Mesmos dados da tela (e o mesmo cache), para o plano de ação. */
+export async function dadosErros(inicio: string, fim: string) {
+  const cfg = await lerConfigAnalise('erros')
+  return cache.consultar(`${inicio}|${fim}|${JSON.stringify(cfg)}`, (fim < hojeIso() ? 30 : 5) * 60_000, false, () => calcular(inicio, fim, cfg))
+}
+
 async function calcular(inicio: string, fim: string, cfg: Awaited<ReturnType<typeof lerConfigAnalise>>) {
     const todas = (await fichas(inicio, fim, cfg.modalidadesTotem)).filter(dentroDaAnalise(cfg))
     // H. Senha e H. Ficha gravadas por funcionários diferentes: quem chamou a senha atendeu, mas esqueceu

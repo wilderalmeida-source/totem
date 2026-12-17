@@ -1,10 +1,9 @@
 // Plano de ação: tipos e regras de exibição (cálculo do efeito fica no back, lib/plano-acao-calculo.ts).
 
-export type CategoriaPlano = 'recepcao' | 'direcao' | 'comercial' | 'faturamento' | 'financeiro'
+export type CategoriaPlano = 'recepcao' | 'direcao' | 'faturamento' | 'financeiro'
 export const CATEGORIAS_PLANO: Record<CategoriaPlano, { nome: string; exemplo: string }> = {
   recepcao: { nome: 'Recepção', exemplo: 'Ex.: abrir um segundo guichê no pico da manhã para baixar a espera do atendimento.' },
   direcao: { nome: 'Direção', exemplo: 'Ex.: escala extra de laudo à tarde para melhorar o % de laudos no prazo.' },
-  comercial: { nome: 'Comercial', exemplo: 'Ex.: campanha com os médicos de ortopedia para aumentar os exames de ressonância.' },
   faturamento: { nome: 'Faturamento', exemplo: 'Ex.: conferência das guias antes do envio para reduzir a glosa.' },
   financeiro: { nome: 'Financeiro', exemplo: 'Ex.: lembrete de vencimento por WhatsApp para aumentar o recebido no prazo.' },
 }

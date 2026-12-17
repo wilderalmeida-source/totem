@@ -139,17 +139,6 @@ export const TELAS: TelaGerada[] = [
     "kpis": []
   },
   {
-    "href": "/plano-acao/comercial",
-    "menu": "Plano de ação",
-    "titulo": "Plano de ação",
-    "descricao": "Ações do comercial e o efeito em exames, pacientes, produção e ticket médio, antes × depois.",
-    "permissao": "COMERCIAL",
-    "area": "analiticos",
-    "caminho": "Analíticos › Comercial › Plano de ação",
-    "paineis": [],
-    "kpis": []
-  },
-  {
     "href": "/analiticos/faturamento",
     "menu": "Faturamento",
     "titulo": "Faturamento",

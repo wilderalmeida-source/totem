@@ -53,10 +53,10 @@ function montar() {
   const acoes = []; let proximo = 1; const series = [];
   const stubs = {
     '../lib/plano-acao-indicadores': {
-      CATEGORIAS: ['recepcao', 'direcao', 'comercial', 'faturamento', 'financeiro'],
+      CATEGORIAS: ['recepcao', 'direcao', 'faturamento', 'financeiro'],
       indicador: id => (id === 'espera_meta' ? { id, categoria: 'recepcao', melhor: 'maior', filtros: ['modalidade'], parametro: { nome: 'Tempo', padrao: 15, min: 1, max: 240 },
         serie: async (ini, fim, f) => { series.push({ ini, fim, f }); return [{ dia: '2026-10-10', num: 5000, den: 100 }, { dia: '2026-11-10', num: 8000, den: 100 }]; } }
-        : id === 'exames_dia' ? { id, categoria: 'comercial', melhor: 'maior', filtros: ['modalidade', 'convenio'], serie: async () => [] } : null),
+        : id === 'faturado_dia' ? { id, categoria: 'faturamento', melhor: 'maior', filtros: ['modalidade', 'convenio'], serie: async () => [] } : null),
       catalogo: c => [{ id: c }],
     },
     '../lib/plano-acao-dados': {
@@ -87,14 +87,16 @@ test('rotas: cria, valida o indicador da categoria, isola as categorias e calcul
   assert.deepEqual(a.filtros, { modalidade: 3, parametro: 15 }); // convênio não vale para este indicador
   assert.equal(a.criadoPor, 'ana');
   // Indicador de outra categoria: 400. Categoria inexistente: 404.
-  assert.equal((await app.inject({ method: 'POST', url: '/clinux/plano-acao/recepcao', payload: { ...corpo, indicador: 'exames_dia' } })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: '/clinux/plano-acao/recepcao', payload: { ...corpo, indicador: 'faturado_dia' } })).statusCode, 400);
   assert.equal((await app.inject({ method: 'POST', url: '/clinux/plano-acao/xpto', payload: corpo })).statusCode, 404);
   assert.equal((await app.inject({ method: 'POST', url: '/clinux/plano-acao/recepcao', payload: { ...corpo, parametro: 999 } })).statusCode, 400);
   assert.equal((await app.inject({ method: 'POST', url: '/clinux/plano-acao/recepcao', payload: { ...corpo, prazo: '2026-10-01' } })).statusCode, 400);
   // A mesma ação não é vista nem alterada pela rota de outra categoria.
-  assert.equal((await app.inject(`/clinux/plano-acao/comercial/${a.id}/resultado`)).statusCode, 404);
-  assert.equal((await app.inject({ method: 'DELETE', url: `/clinux/plano-acao/comercial/${a.id}` })).statusCode, 404);
-  assert.equal((await app.inject('/clinux/plano-acao/comercial')).json().acoes.length, 0);
+  assert.equal((await app.inject(`/clinux/plano-acao/faturamento/${a.id}/resultado`)).statusCode, 404);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/clinux/plano-acao/faturamento/${a.id}` })).statusCode, 404);
+  assert.equal((await app.inject('/clinux/plano-acao/faturamento')).json().acoes.length, 0);
+  // Comercial não tem plano de ação (usa o Efeito das visitas).
+  assert.equal((await app.inject('/clinux/plano-acao/comercial')).statusCode, 404);
   // Resultado: série pedida do início do "antes" ao fim do "depois", com os filtros guardados.
   const res = (await app.inject(`/clinux/plano-acao/recepcao/${a.id}/resultado`)).json();
   assert.equal(res.antes.valor, 50);

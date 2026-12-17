@@ -10,12 +10,15 @@ import { dentroDaAnalise, fichasAtendimento } from '../routes/desempenho'
 import { linhas as linhasAtendimento } from '../routes/atendimento-dash'
 import { linhas as linhasLaudos, tempoLaudo } from '../routes/laudos'
 import { exames, onde } from '../routes/faturamento'
+import { dadosErros } from '../routes/erros'
+import { errosPorAtendimento } from './erros-consolidar'
 
 // Indicadores que o plano de ação sabe medir, por categoria dos Analíticos. Cada um devolve a série diária
 // { dia, num, den } com as MESMAS regras e exclusões da tela de origem (consultas reaproveitadas de lá).
 // Somente leitura no Clinux. Obs.: SQL somente com caracteres LATIN1.
 
-export const CATEGORIAS = ['recepcao', 'direcao', 'comercial', 'faturamento', 'financeiro'] as const
+// Comercial não tem plano de ação: o efeito das ações do comercial é medido em "Efeito das visitas".
+export const CATEGORIAS = ['recepcao', 'direcao', 'faturamento', 'financeiro'] as const
 export type Categoria = typeof CATEGORIAS[number]
 export type Unidade = 'min' | 'h' | '%' | 'dias' | 'R$' | 'qtd' | 'por100'
 export type FiltrosIndicador = { modalidade?: number | null; convenio?: number | null; parametro?: number | null }
@@ -73,6 +76,18 @@ async function faltas(inicio: string, fim: string, f: FiltrosIndicador) {
   })
 }
 
+// Erros de atendimento: mesma regra da tela (tolerância em minutos, preenchimentos contam, como o padrão da tela).
+function errosSerie(tipo: 'acerto' | 'por100') {
+  return async (inicio: string, fim: string, f: FiltrosIndicador) => {
+    const d = await dadosErros(inicio, fim)
+    const erros = errosPorAtendimento(d.alteracoes, { toleranciaMin: f.parametro ?? 2, incluirPreenchimentos: true })
+    return porDia(d.atendimentos, a => a.data, a => {
+      const qtd = erros.get(a.cdAtendimento) ?? 0
+      return tipo === 'acerto' ? { num: qtd ? 0 : 100, den: 1 } : { num: qtd * 100, den: 1 }
+    })
+  }
+}
+
 // ---------------- Direção (laudos) ----------------
 
 async function laudosDoPeriodo(inicio: string, fim: string, f: FiltrosIndicador) {
@@ -100,19 +115,7 @@ function correcoesPor100(tipos: string[], soFinalizadas: boolean) {
       laudo(r) ? { num: 0, den: 1 } : tipos.includes(r.tipo) && (!soFinalizadas || r.finalizado) ? { num: 100, den: 0 } : null)
 }
 
-// ---------------- Comercial e faturamento (exames) ----------------
-
-function exameSerie(campo: 'exames' | 'producao' | 'pacientes' | 'ticket') {
-  return async (inicio: string, fim: string, f: FiltrosIndicador) => {
-    const w = onde({ inicio, fim, base: 'realizacao', convenio: f.convenio ?? undefined, modalidade: f.modalidade ?? undefined })
-    const valor = Prisma.sql`COALESCE(e.nr_vl_convenio, 0) + COALESCE(e.nr_vl_particular, 0)`
-    const sel = campo === 'exames' ? Prisma.sql`COUNT(*) AS num, 1 AS den`
-      : campo === 'producao' ? Prisma.sql`SUM(${valor}) AS num, 1 AS den`
-      : campo === 'pacientes' ? Prisma.sql`COUNT(DISTINCT a.cd_paciente) AS num, 1 AS den`
-      : Prisma.sql`SUM(${valor}) AS num, COUNT(*) AS den`
-    return pontos(await prisma.$queryRaw<LinhaDia[]>`SELECT to_char(a.dt_data, 'YYYY-MM-DD') AS dia, ${sel} FROM ${exames} WHERE ${w} GROUP BY 1`)
-  }
-}
+// ---------------- Faturamento ----------------
 
 function faturaSerie(campo: 'prazo' | 'glosa' | 'faturado') {
   return async (inicio: string, fim: string, f: FiltrosIndicador) => {
@@ -162,6 +165,13 @@ export const INDICADORES: Indicador[] = [
   { id: 'faltas', categoria: 'recepcao', nome: '% de faltas', tela: 'Atendimento e agenda', unidade: '%', melhor: 'menor', filtros: ['modalidade'],
     descricao: 'Agendados que não compareceram ÷ (compareceram + faltas), só dias encerrados.', serie: faltas },
 
+  { id: 'acerto_fichas', categoria: 'recepcao', nome: '% de fichas sem erro (acerto)', tela: 'Erros de atendimento', unidade: '%', melhor: 'maior', filtros: [],
+    parametro: { nome: 'Tolerância (min após a ficha)', padrao: 2, min: 0, max: 120 },
+    descricao: 'Fichas sem nenhuma correção depois de concluídas ÷ fichas do período (mesma regra da tela Erros de atendimento).', serie: (i, fim, f) => errosSerie('acerto')(i, fim, f) },
+  { id: 'erros_100', categoria: 'recepcao', nome: 'Erros por 100 fichas', tela: 'Erros de atendimento', unidade: 'por100', melhor: 'menor', filtros: [],
+    parametro: { nome: 'Tolerância (min após a ficha)', padrao: 2, min: 0, max: 120 },
+    descricao: 'Campos corrigidos depois da ficha concluída, para cada 100 fichas (mesma regra da tela Erros de atendimento).', serie: (i, fim, f) => errosSerie('por100')(i, fim, f) },
+
   { id: 'tempo_laudo', categoria: 'direcao', nome: 'Tempo médio de laudo', tela: 'Laudos', unidade: 'h', melhor: 'menor', filtros: ['modalidade'],
     descricao: 'Da saída do paciente até o laudo pronto (laudos finalizados, pela data do laudo).', serie: tempoMedioLaudo },
   { id: 'laudos_prazo', categoria: 'direcao', nome: '% de laudos no prazo', tela: 'Laudos', unidade: '%', melhor: 'maior', filtros: ['modalidade'],
@@ -170,15 +180,6 @@ export const INDICADORES: Indicador[] = [
     descricao: 'Correções de laudo finalizadas para cada 100 laudos finalizados.', serie: correcoesPor100(['revisao', 'retificacao'], true) },
   { id: 'reconvocacoes', categoria: 'direcao', nome: 'Reconvocações por 100 laudos', tela: 'Laudos', unidade: 'por100', melhor: 'menor', filtros: ['modalidade'],
     descricao: 'Pacientes reconvocados para cada 100 laudos finalizados.', serie: correcoesPor100(['reconvocacao'], false) },
-
-  { id: 'exames_dia', categoria: 'comercial', nome: 'Exames realizados por dia', tela: 'Produção de exames', unidade: 'qtd', melhor: 'maior', filtros: ['modalidade', 'convenio'],
-    descricao: 'Exames realizados (sem cancelados) por dia com movimento.', serie: exameSerie('exames') },
-  { id: 'pacientes_dia', categoria: 'comercial', nome: 'Pacientes atendidos por dia', tela: 'Produção de exames', unidade: 'qtd', melhor: 'maior', filtros: ['modalidade', 'convenio'],
-    descricao: 'Pacientes distintos com exame realizado, por dia com movimento.', serie: exameSerie('pacientes') },
-  { id: 'producao_dia', categoria: 'comercial', nome: 'Produção por dia (R$)', tela: 'Produção de exames', unidade: 'R$', melhor: 'maior', filtros: ['modalidade', 'convenio'],
-    descricao: 'Valor de convênio + particular dos exames realizados, por dia com movimento.', serie: exameSerie('producao') },
-  { id: 'ticket_medio', categoria: 'comercial', nome: 'Ticket médio por exame (R$)', tela: 'Produção de exames', unidade: 'R$', melhor: 'maior', filtros: ['modalidade', 'convenio'],
-    descricao: 'Produção ÷ exames realizados.', serie: exameSerie('ticket') },
 
   { id: 'prazo_faturar', categoria: 'faturamento', nome: 'Dias do exame até a fatura', tela: 'Visão geral do faturamento', unidade: 'dias', melhor: 'menor', filtros: ['modalidade', 'convenio'],
     descricao: 'Tempo médio entre a realização do exame e a emissão da fatura (pela data da fatura).', serie: faturaSerie('prazo') },

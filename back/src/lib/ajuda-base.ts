@@ -32,7 +32,6 @@ export const SINONIMOS: Record<string, string[]> = {
   '/maquinas': ['máquina parada', 'atraso da agenda', 'fora de ordem', 'ocupação da máquina', 'sala ociosa'],
   '/plano-acao/recepcao': ['plano de ação', 'ações tomadas', 'ação corretiva', 'resultado da ação', 'efeito da ação', 'antes e depois', 'impacto na meta'],
   '/plano-acao/direcao': ['plano de ação', 'ações tomadas', 'ação corretiva', 'resultado da ação', 'efeito da ação', 'antes e depois', 'impacto na meta'],
-  '/plano-acao/comercial': ['plano de ação', 'ações tomadas', 'ação corretiva', 'resultado da ação', 'efeito da ação', 'antes e depois', 'impacto na meta'],
   '/plano-acao/faturamento': ['plano de ação', 'ações tomadas', 'ação corretiva', 'resultado da ação', 'efeito da ação', 'antes e depois', 'impacto na meta'],
   '/plano-acao/financeiro': ['plano de ação', 'ações tomadas', 'ação corretiva', 'resultado da ação', 'efeito da ação', 'antes e depois', 'impacto na meta'],
   '/nps': ['NPS', 'satisfação', 'avaliação', 'google', 'reclamação', 'promotores', 'detratores', 'pesquisa', 'tratativa', 'tratar detrator', 'responder avaliação', 'responder no google', 'resposta da clínica', 'reclamação sem retorno'],

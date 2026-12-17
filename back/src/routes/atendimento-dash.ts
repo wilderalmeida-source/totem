@@ -78,7 +78,8 @@ export type LinhaPendencia = {
 export async function pendencias(inicio: string, fim: string, tipo: 'falta' | 'cancelado', hoje: string, cfg: ConfigAnalise, f: { modalidade?: number; sala?: number; medico?: number; convenio?: number }) {
   const chegou = chegouTexto('a')
   const cancelado = '(COALESCE(a.ds_status = 1, false) OR a.dt_cancelado IS NOT NULL)'
-  const condicao = tipo === 'cancelado' ? cancelado : `NOT ${cancelado} AND a.dt_data < $11::date AND NOT ${chegou} AND COALESCE(ex.faturados, 0) = 0`
+  // $11 (hoje) aparece nos dois casos: o Postgres recusa parametro enviado e nao usado.
+  const condicao = tipo === 'cancelado' ? `${cancelado} AND $11::date IS NOT NULL` : `NOT ${cancelado} AND a.dt_data < $11::date AND NOT ${chegou} AND COALESCE(ex.faturados, 0) = 0`
   const rows = await prisma.$queryRawUnsafe<Array<Record<string, string | number | null>>>(`
     SELECT a.cd_atendimento AS atendimento, to_char(a.dt_data, 'YYYY-MM-DD') AS data, to_char(a.dt_hora, 'HH24:MI') AS hora,
            TRIM(COALESCE(NULLIF(TRIM(p.ds_paciente_social), ''), p.ds_paciente)) AS paciente,
@@ -285,6 +286,27 @@ export async function atendimentoDashRoutes(fastify: FastifyInstance) {
         comCache(`v|${hoje}|${ateFuturo}|${chaveCfg}`, Boolean(atualizar), () => vagas(hoje, ateFuturo, cfg)),
       ])
       const painel = painelAtendimento(lp, vp, hoje, f)
+      // Comparação: período anterior com o mesmo número de dias. Com período que vai além de hoje, as medidas que
+      // dependem do dia já ter passado (compareceram, faltas, comparecimento) comparam o mesmo número de dias decorridos.
+      const dias = Math.round((Date.parse(fim) - Date.parse(inicio)) / 86_400_000) + 1
+      const antInicio = somaDias(inicio, -dias), antFim = somaDias(inicio, -1)
+      const decorridos = hoje < inicio ? 0 : Math.min(dias, Math.round((Date.parse(hoje) - Date.parse(inicio)) / 86_400_000))
+      const antDecorridoFim = somaDias(antInicio, decorridos - 1)
+      let anterior: Record<string, number | null> | null = null
+      try {
+        const [la, va, ra] = await Promise.all([
+          comCache(`l|${antInicio}|${antFim}|${chaveCfg}`, Boolean(atualizar), () => linhas(antInicio, antFim, cfg)),
+          comCache(`v|${antInicio}|${antFim}|${chaveCfg}`, Boolean(atualizar), () => vagas(antInicio, antFim, cfg)),
+          comCache(`r|${antInicio}|${antFim}|${chaveCfg}`, Boolean(atualizar), () => reagendamentos(antInicio, antFim, cfg)).catch(() => null),
+        ])
+        const tot = painelAtendimento(la, va, hoje, f).totais
+        const dec = decorridos >= dias ? tot : decorridos > 0 ? painelAtendimento(la.filter(l => l.data <= antDecorridoFim), va.filter(v => v.data <= antDecorridoFim), hoje, f).totais : null
+        anterior = {
+          vagas: tot.vagas, agendados: tot.agendados, ocupacao: tot.ocupacao, cancelados: tot.cancelados,
+          compareceram: dec?.compareceram ?? null, faltas: dec?.faltas ?? null, comparecimento: dec?.comparecimento ?? null,
+          reagendamentos: ra ? painelReagendamentos(ra, f).total : null,
+        }
+      } catch (err) { request.log.warn({ err }, 'comparação do atendimento') }
       // Reagendamentos: se a consulta falhar, o resto da tela continua (o painel mostra o aviso).
       let reag: ReturnType<typeof painelReagendamentos> | null = null, erroReagendamentos: string | null = null
       try {
@@ -307,6 +329,7 @@ export async function atendimentoDashRoutes(fastify: FastifyInstance) {
         ...painel,
         futuro: agendaFutura(lf, vf, hoje, f),
         reagendamentos: reag, erroReagendamentos,
+        anterior, periodoAnterior: { inicio: antInicio, fim: antFim, decorridosFim: decorridos > 0 && decorridos < dias ? antDecorridoFim : null },
         nomes: { salas: nSalas, medicos: nMedicos, modalidades: nModalidades, convenios: nConvenios, funcionarios: nFuncionarios, motivos: nMotivos, motivosTransferencia: nMotivosTransf },
         atualizadoEm: new Date().toISOString(),
       }

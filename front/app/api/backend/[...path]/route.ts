@@ -63,7 +63,7 @@ function requiredPermission(pathname: string, method = 'GET') {
   if (pathname.startsWith('/clinux/nps/google') && method !== 'GET') return 'NPS_RESPONDER'
   if (pathname.startsWith('/clinux/nps')) return 'NPS'
   // Plano de ação: a permissão da categoria (2º trecho do caminho). Categoria desconhecida: nega (USUARIOS só para não abrir).
-  if (pathname.startsWith('/clinux/plano-acao/')) return ({ recepcao: 'DASHBOARD', direcao: 'DASHBOARD', comercial: 'COMERCIAL', faturamento: 'FATURAMENTO', financeiro: 'FINANCEIRO' } as Record<string, string>)[pathname.split('/')[3] ?? ''] ?? 'USUARIOS'
+  if (pathname.startsWith('/clinux/plano-acao/')) return ({ recepcao: 'DASHBOARD', direcao: 'DASHBOARD', faturamento: 'FATURAMENTO', financeiro: 'FINANCEIRO' } as Record<string, string>)[pathname.split('/')[3] ?? ''] ?? 'USUARIOS'
   if (pathname.startsWith('/clinux/diretoria')) return 'DIRETORIA'
   if (pathname.startsWith('/clinux/financeiro')) return 'FINANCEIRO'
   if (pathname.startsWith('/clinux/faturamento')) return 'FATURAMENTO'
