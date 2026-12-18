@@ -45,6 +45,7 @@ import { npsRoutes } from "./routes/nps";
 import { npsTratativasRoutes } from "./routes/nps-tratativas";
 import { planoAcaoRoutes } from "./routes/plano-acao";
 import { equipamentosRoutes } from "./routes/equipamentos";
+import { documentosRoutes } from "./routes/documentos";
 import { diretoriaRoutes } from "./routes/diretoria";
 import { financeiroRoutes } from "./routes/financeiro";
 import { financeiroTitulosRoutes } from "./routes/financeiro-titulos";
@@ -151,6 +152,7 @@ async function bootstrap() {
   await fastify.register(npsTratativasRoutes)
   await fastify.register(planoAcaoRoutes)
   await fastify.register(equipamentosRoutes)
+  await fastify.register(documentosRoutes)
   await fastify.register(diretoriaRoutes)
   await fastify.register(financeiroRoutes)
   await fastify.register(financeiroTitulosRoutes)

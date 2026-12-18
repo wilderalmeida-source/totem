@@ -17,7 +17,7 @@ const ALLOWED_PREFIXES = [
   "/clinux/atrasos-config",
   "/clinux/procedimentos", "/clinux/recepcoes-modalidades",
   "/clinux/salas", "/clinux/senhas", "/clinux/voice", "/clinux/admin", "/clinux/audit",
-  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse", "/clinux/plano-acao", "/clinux/central-acoes", "/clinux/equipamentos",
+  "/clinux/dashboard", "/clinux/nps", "/clinux/diretoria", "/clinux/financeiro", "/clinux/dre", "/clinux/faturamento", "/clinux/comercial", "/clinux/repasse", "/clinux/plano-acao", "/clinux/central-acoes", "/clinux/documentos", "/clinux/equipamentos",
   "/clinux/ajuda",
 ] as const;
 
@@ -40,7 +40,7 @@ function requiresAdmin(pathname: string, method: string) {
   if (pathname.startsWith("/clinux/dashboard")) return true;
   if (pathname.startsWith("/clinux/nps")) return true;
   if (pathname.startsWith("/clinux/plano-acao/")) return true;
-  if (pathname.startsWith("/clinux/central-acoes") || pathname.startsWith("/clinux/equipamentos")) return true;
+  if (pathname.startsWith("/clinux/central-acoes") || pathname.startsWith("/clinux/equipamentos") || pathname.startsWith("/clinux/documentos")) return true;
   if (pathname.startsWith("/clinux/diretoria") || pathname.startsWith("/clinux/financeiro") || pathname.startsWith("/clinux/dre") || pathname.startsWith("/clinux/faturamento") || pathname.startsWith("/clinux/comercial") || pathname.startsWith("/clinux/repasse")) return true;
   // Ajudante: qualquer usuario logado no painel (so textos de ajuda, sem dados do Clinux).
   if (pathname.startsWith("/clinux/ajuda")) return true;
@@ -138,6 +138,10 @@ async function proxy(request: NextRequest, context: RouteContext) {
   if (requiresAdmin(pathname, request.method) && permission && !adminSession?.permissions.includes('*') && !adminSession?.permissions.includes(permission)) {
     return NextResponse.json({ error: 'Acesso não permitido.' }, { status: 403 })
   }
+  // Documentos: o back decide o escopo pela lista de permissões (documentos ou só os de equipamentos); aqui só barra quem não tem nenhuma.
+  if (pathname.startsWith('/clinux/documentos') && !['*', 'DOCUMENTOS', 'DOCUMENTOS_GERIR', 'EQUIPAMENTOS', 'EQUIPAMENTOS_GERIR'].some(p => adminSession?.permissions.includes(p))) {
+    return NextResponse.json({ error: 'Acesso não permitido.' }, { status: 403 })
+  }
 
   const target = new URL(pathname, apiBase.endsWith("/") ? apiBase : `${apiBase}/`);
   target.search = request.nextUrl.search;
@@ -169,7 +173,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
   // Comercial: gestão altera metas e as visitas de toda a equipe; os demais só as próprias visitas.
   if (pathname.startsWith('/clinux/comercial') && adminSession && (adminSession.permissions.includes('*') || adminSession.permissions.includes('COMERCIAL_GESTAO'))) headers.set('x-comercial-gestao', '1');
   // Ajudante: as respostas com numeros dependem das permissoes de quem pergunta (o back confere cada pergunta).
-  if (pathname.startsWith('/clinux/ajuda') && adminSession) headers.set('x-admin-permissoes', adminSession.permissions.filter(p => /^[A-Z_*]{1,40}$/.test(p)).join(','));
+  if ((pathname.startsWith('/clinux/ajuda') || pathname.startsWith('/clinux/documentos')) && adminSession) headers.set('x-admin-permissoes', adminSession.permissions.filter(p => /^[A-Z_*]{1,40}$/.test(p)).join(','));
   for (const name of ['x-flow-id', 'x-device-id']) { const value = request.headers.get(name); if (value && /^[a-zA-Z0-9_.:-]{1,100}$/.test(value)) headers.set(name, value) }
   const contentType = request.headers.get("content-type");
   const accept = request.headers.get("accept");

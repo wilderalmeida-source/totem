@@ -183,6 +183,22 @@ export const TELAS: TelaGerada[] = [
     "kpis": []
   },
   {
+    "href": "/documentos",
+    "menu": "Documentos",
+    "titulo": "Gerenciador de documentos",
+    "descricao": "Notas fiscais, contratos, OS, certificados, alvarás e outros arquivos guardados na nuvem, com versões, validade e histórico de acesso.",
+    "permissao": "DOCUMENTOS",
+    "area": "central",
+    "caminho": "Central › Documentos",
+    "paineis": [],
+    "kpis": [
+      "Documentos",
+      "Espaço usado",
+      "Vencem em 30 dias",
+      "Vencidos"
+    ]
+  },
+  {
     "href": "/dashboard/atendimento",
     "menu": "Atendimento e agenda",
     "titulo": "Atendimento e agenda",
@@ -1435,7 +1451,12 @@ export const TELAS: TelaGerada[] = [
     "area": "analiticos",
     "caminho": "Analíticos › Equipamentos › Equipamentos",
     "paineis": [],
-    "kpis": []
+    "kpis": [
+      "Documentos",
+      "Espaço usado",
+      "Vencem em 30 dias",
+      "Vencidos"
+    ]
   },
   {
     "href": "/equipamentos/chamados",
@@ -1450,7 +1471,11 @@ export const TELAS: TelaGerada[] = [
       "Chamados no período",
       "Abertos agora",
       "Tempo parado",
-      "Custo dos chamados"
+      "Custo dos chamados",
+      "Documentos",
+      "Espaço usado",
+      "Vencem em 30 dias",
+      "Vencidos"
     ]
   },
   {
@@ -1478,6 +1503,22 @@ export const TELAS: TelaGerada[] = [
       "Chamados",
       "MTTR",
       "Custo"
+    ]
+  },
+  {
+    "href": "/equipamentos/documentos",
+    "menu": "Documentos",
+    "titulo": "Documentos dos equipamentos",
+    "descricao": "Notas fiscais, contratos de manutenção, OS, manuais e certificados ligados aos equipamentos e chamados, com aviso de vencimento.",
+    "permissao": "EQUIPAMENTOS",
+    "area": "analiticos",
+    "caminho": "Analíticos › Equipamentos › Documentos",
+    "paineis": [],
+    "kpis": [
+      "Documentos",
+      "Espaço usado",
+      "Vencem em 30 dias",
+      "Vencidos"
     ]
   },
   {

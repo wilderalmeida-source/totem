@@ -6,6 +6,8 @@ import Pictograma from "@/components/equipamentos/Pictograma";
 import { Rotulo, arquivoBase64, campo, enviar, usePermissaoEquipamentos } from "@/components/equipamentos/comum";
 import { COR, Kpi } from "@/components/dashboard/wait-charts";
 import { AvisoCarregando } from "@/components/dashboard/carregando";
+import { PainelDocumentos, useConfigDocumentos } from "@/components/documentos/Documentos";
+import { enviarDocumento, fichaVazia } from "@/lib/documentos";
 import {
   STATUS_CHAMADO, TIPOS, TIPO_CHAMADO, deInputLocal, duracaoTexto, limitesPeriodo, paraInputLocal, paradaNoPeriodo, uniao,
   type Chamado, type Equipamento, type StatusChamado, type TipoChamado,
@@ -201,13 +203,19 @@ function FormChamado({ equipamentos, iaAtiva, atual, equipamentoId, lerOsAoAbrir
   const [salvando, setSalvando] = useState(false);
   const [lendo, setLendo] = useState(false);
   const arquivo = useRef<HTMLInputElement>(null);
+  const anexo = useRef<HTMLInputElement>(null);
+  // OS guardada no gerenciador de documentos (Backblaze B2) ao salvar o chamado, ligada ao equipamento e ao chamado.
+  const { config: docs } = useConfigDocumentos();
+  const podeGuardar = !!docs?.armazenamento && !!docs.pode.gerir;
+  const [osArquivo, setOsArquivo] = useState<File | null>(null);
+  const [guardarOs, setGuardarOs] = useState(true);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
   useEffect(() => { if (lerOsAoAbrir) arquivo.current?.click(); }, [lerOsAoAbrir]);
   const eq = equipamentos.find(e => String(e.id) === f.equipamentoId);
 
   async function lerOs(file: File) {
     if (file.size > 10 * 1024 * 1024) { setErro("A OS tem mais de 10 MB. Envie um arquivo menor."); return; }
-    setLendo(true); setErro(""); setAviso("");
+    setLendo(true); setErro(""); setAviso(""); setOsArquivo(file);
     try {
       const conteudo = await arquivoBase64(file);
       const { campos } = await enviar<{ campos: CamposOS }>("/api/backend/clinux/equipamentos/chamados/ler-os", "POST", { nome: file.name, tipo: file.type || "application/pdf", conteudo });
@@ -245,7 +253,20 @@ function FormChamado({ equipamentos, iaAtiva, atual, equipamentoId, lerOsAoAbrir
         inicio: deInputLocal(f.inicio), fim: deInputLocal(f.fim),
         ...Object.fromEntries((["numeroOs", "empresa", "tecnico", "descricao", "causa", "solucao", "pecas"] as const).map(k => [k, f[k].trim() || null])),
       };
-      await enviar(atual ? `/api/backend/clinux/equipamentos/chamados/${atual.id}` : "/api/backend/clinux/equipamentos/chamados", atual ? "PUT" : "POST", corpo);
+      const { chamado } = await enviar<{ chamado: Chamado }>(atual ? `/api/backend/clinux/equipamentos/chamados/${atual.id}` : "/api/backend/clinux/equipamentos/chamados", atual ? "PUT" : "POST", corpo);
+      if (osArquivo && guardarOs && podeGuardar && docs) {
+        try {
+          const cat = docs.categorias.find(c => /ordem de servi/i.test(c.nome));
+          await enviarDocumento(osArquivo, { ficha: {
+            ...fichaVazia([{ entidade: "equipamento", ref: String(corpo.equipamentoId) }, { entidade: "chamado", ref: String(chamado.id) }]),
+            titulo: `OS ${f.numeroOs.trim() || osArquivo.name}`.slice(0, 200), categoriaId: cat?.id ?? null, numero: f.numeroOs.trim() || null,
+            fornecedor: f.empresa.trim() || null, dataDocumento: f.inicio ? f.inicio.slice(0, 10) : null, valor: custo, descricao: f.descricao.trim() || null,
+          } });
+        } catch (e) {
+          // O chamado já foi salvo: avisa e fecha (salvar de novo criaria outro chamado).
+          window.alert(`O chamado foi salvo, mas a OS não foi guardada nos documentos: ${e instanceof Error ? e.message : "erro"}.\n\nAbra o chamado e anexe a OS no quadro "Documentos do chamado".`);
+        }
+      }
       onSalvo();
     } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível salvar."); }
     finally { setSalvando(false); }
@@ -267,12 +288,24 @@ function FormChamado({ equipamentos, iaAtiva, atual, equipamentoId, lerOsAoAbrir
         {iaAtiva ? (
           <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-3 text-sm">
             <Sparkles size={18} className="text-violet-600" />
-            <span className="flex-1 text-slate-700">Envie a OS (PDF, foto JPG/PNG ou Word) e a IA preenche os campos. O documento é enviado à IA da Cloudflare e não fica guardado no sistema.</span>
+            <span className="flex-1 text-slate-700">Envie a OS (PDF, foto JPG/PNG ou Word) e a IA preenche os campos. {podeGuardar ? "Ao salvar, a OS fica guardada nos documentos do equipamento e do chamado." : "O documento é lido pela IA da Cloudflare e não fica guardado no sistema."}</span>
             <input ref={arquivo} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,application/pdf,image/*" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) void lerOs(file); }} />
             <button type="button" onClick={() => arquivo.current?.click()} disabled={lendo} className="rounded-xl bg-violet-600 px-3 py-2 font-bold text-white hover:bg-violet-700 disabled:opacity-60">{lendo ? "Lendo a OS…" : "Ler OS com IA"}</button>
           </div>
         ) : <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">Leitura da OS com IA indisponível: a IA não está configurada no servidor (CF_ACCOUNT_ID e CF_AI_TOKEN).</p>}
         {aviso && <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{aviso}</p>}
+        {podeGuardar && (
+          <div className="mt-2 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+            {osArquivo ? <>
+              <label className="flex flex-1 items-center gap-2 font-semibold text-slate-700"><input type="checkbox" checked={guardarOs} onChange={e => setGuardarOs(e.target.checked)} />Guardar a OS &quot;{osArquivo.name}&quot; nos documentos ao salvar</label>
+              <button type="button" onClick={() => setOsArquivo(null)} className="text-xs font-semibold text-slate-500 hover:text-red-600">Tirar</button>
+            </> : <>
+              <span className="flex-1 text-slate-500">Sem ler com IA? Anexe a OS para guardá-la junto com o chamado.</span>
+              <input ref={anexo} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.doc,application/pdf,image/*" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) { setOsArquivo(file); setGuardarOs(true); } e.target.value = ""; }} />
+              <button type="button" onClick={() => anexo.current?.click()} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100">Anexar OS</button>
+            </>}
+          </div>
+        )}
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <Rotulo texto="Equipamento *" className="sm:col-span-2">
@@ -320,6 +353,8 @@ function FormChamado({ equipamentos, iaAtiva, atual, equipamentoId, lerOsAoAbrir
           </div>
           <Rotulo texto="Peças trocadas"><input className={campo} value={f.pecas} onChange={e => set("pecas", e.target.value)} maxLength={2000} /></Rotulo>
         </div>
+
+        {atual && <div className="mt-5"><PainelDocumentos vinculo={{ entidade: "chamado", ref: String(atual.id) }} titulo="Documentos do chamado" categoriaPadrao="Ordem de serviço (OS)" /></div>}
 
         {erro && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{erro}</p>}
         <div className="mt-6 flex items-center gap-2">

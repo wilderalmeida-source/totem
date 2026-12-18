@@ -6,6 +6,7 @@ import { FileScan, MonitorCog, Network, Pencil, Plus, RefreshCw, Search, Siren, 
 import Pictograma from "@/components/equipamentos/Pictograma";
 import { ResultadoTesteView, Rotulo, SeloSituacao, arquivoBase64, campo, enviar, usePermissaoEquipamentos } from "@/components/equipamentos/comum";
 import { AvisoCarregando } from "@/components/dashboard/carregando";
+import { PainelDocumentos } from "@/components/documentos/Documentos";
 import { ORDEM_TIPOS, SITUACAO, TIPOS, tipoPorModalidade, type Equipamento, type ResultadoTeste, type Situacao, type TipoEquipamento } from "@/lib/equipamentos";
 
 type Form = {
@@ -267,6 +268,10 @@ function FormEquipamento({ atual, onFechar, onSalvo }: { atual: Equipamento | nu
           <Rotulo texto="Observação"><textarea className={`${campo} h-20 py-2`} value={f.observacao} onChange={e => set("observacao", e.target.value)} maxLength={2000} /></Rotulo>
           <label className="mt-6 flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={f.ativo} onChange={e => set("ativo", e.target.checked)} />Ativo (entra na disponibilidade)</label>
         </div>
+
+        {atual
+          ? <div className="mt-5"><PainelDocumentos vinculo={{ entidade: "equipamento", ref: String(atual.id) }} titulo="Documentos do equipamento" categoriaPadrao="Nota fiscal" /></div>
+          : <p className="mt-5 text-xs text-slate-400">Depois de salvar, abra o equipamento para anexar nota fiscal, contrato de manutenção, manual e outros documentos.</p>}
 
         {erro && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{erro}</p>}
         <div className="mt-6 flex items-center gap-2">
